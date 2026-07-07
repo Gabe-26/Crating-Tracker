@@ -1,0 +1,1331 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>AII Crating Production Tracker</title>
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.4/dist/chart.umd.min.js"></script>
+<style>
+  :root{
+    --bg: #f2f0ec;
+    --panel: #ffffff;
+    --ink: #1e2530;
+    --ink-soft: #5b6472;
+    --line: #dcd8cf;
+    --steel: #33445c;
+    --steel-dark: #202b3b;
+    --amber: #c2650a;
+    --amber-dark: #9c4f07;
+    --good: #2f7d4f;
+    --bad: #b23b3b;
+    --radius: 10px;
+    --th-bg: #f6f4ef;
+    --row-hover: #fbfaf7;
+    --pill-bg: #eef1f4;
+    --pill-text: #202b3b;
+    --note-bg: #fff6e8;
+    --note-border: #f0d29c;
+    --note-text: #7a5610;
+    --ghost-hover: #eceef1;
+    --input-border: #c9c4b8;
+    --input-bg: #ffffff;
+    --readonly-bg: #f1efe9;
+    --card-shadow: 0 1px 3px rgba(30,37,48,0.06);
+  }
+  :root[data-theme="dark"]{
+    --bg: #14171c;
+    --panel: #1b2129;
+    --ink: #e7e9ee;
+    --ink-soft: #99a2b1;
+    --line: #2b3138;
+    --steel: #4c6389;
+    --steel-dark: #0e1218;
+    --amber: #e2823a;
+    --amber-dark: #c96a24;
+    --good: #4caf7d;
+    --bad: #e0716e;
+    --th-bg: #20262f;
+    --row-hover: #20262f;
+    --pill-bg: #262d38;
+    --pill-text: #dbe2ec;
+    --note-bg: #2a2417;
+    --note-border: #4a3c1f;
+    --note-text: #e8c98a;
+    --ghost-hover: #232a34;
+    --input-border: #38404d;
+    --input-bg: #1b2129;
+    --readonly-bg: #20262f;
+    --card-shadow: 0 1px 3px rgba(0,0,0,0.35);
+  }
+  *{box-sizing:border-box;}
+  body{
+    margin:0;
+    font-family: 'Segoe UI', system-ui, -apple-system, Arial, sans-serif;
+    background: var(--bg);
+    color: var(--ink);
+    transition: background .2s ease, color .2s ease;
+  }
+  header{
+    background: var(--steel-dark);
+    color: #fff;
+    padding: 18px 24px;
+    display:flex;
+    align-items:center;
+    justify-content:space-between;
+    flex-wrap:wrap;
+    gap:10px;
+  }
+  header h1{ font-size: 1.25rem; margin:0; letter-spacing:0.3px; }
+  header .sub{ font-size:0.8rem; color:#b8c2d1; margin-top:2px; }
+  header .header-left{ display:flex; align-items:center; gap:12px; }
+  header .logo-badge{
+    width:38px; height:38px; border-radius:9px;
+    background: linear-gradient(145deg, var(--amber), var(--amber-dark));
+    display:flex; align-items:center; justify-content:center;
+    font-size:1.15rem; flex-shrink:0;
+  }
+  nav.tabs{ display:flex; gap:6px; flex-wrap:wrap; align-items:center; }
+  nav.tabs button{
+    background: transparent;
+    border: 1px solid #4a5a72;
+    color:#dbe2ec;
+    padding:9px 18px;
+    border-radius: 8px;
+    font-size:0.9rem;
+    cursor:pointer;
+    transition: all .15s ease;
+  }
+  nav.tabs button.active{ background: var(--amber); border-color: var(--amber); color:#fff; font-weight:600; }
+  #theme-toggle-btn{
+    background: transparent;
+    border: 1px solid #4a5a72;
+    color:#dbe2ec;
+    padding:9px 12px;
+    border-radius: 8px;
+    font-size:1rem;
+    cursor:pointer;
+    line-height:1;
+  }
+  #theme-toggle-btn:hover{ background:#2a3547; }
+  main{ max-width: 1180px; margin: 0 auto; padding: 22px 20px 60px; }
+  .panel{ display:none; }
+  .panel.active{ display:block; }
+  .card{ background: var(--panel); border:1px solid var(--line); border-radius: var(--radius); padding: 20px; margin-bottom: 18px; box-shadow: var(--card-shadow); }
+  .card h2{ margin:0 0 14px; font-size:1.05rem; color: var(--steel-dark); border-bottom: 2px solid var(--amber); padding-bottom:8px; display:inline-block; }
+  :root[data-theme="dark"] .card h2{ color: var(--ink); }
+  .card-head{ display:flex; justify-content:space-between; align-items:flex-start; flex-wrap:wrap; gap:10px; }
+  .chart-type-toggle{ display:flex; gap:4px; flex-shrink:0; margin-top:2px; }
+  .chart-type-btn{ background:transparent; border:1px solid var(--input-border); color:var(--ink-soft); padding:4px 11px; border-radius:6px; font-size:0.72rem; font-weight:600; cursor:pointer; text-transform:uppercase; letter-spacing:0.3px; transition:all .15s ease; }
+  .chart-type-btn:hover{ background:var(--ghost-hover); }
+  .chart-type-btn.active{ background:var(--amber); border-color:var(--amber); color:#fff; }
+  .two-col{ display:grid; grid-template-columns: 1fr 1fr; gap:18px; }
+  @media (max-width: 900px){ .two-col{ grid-template-columns: 1fr; } }
+  .grid{ display:grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 14px; }
+  label{ display:block; font-size:0.78rem; font-weight:600; color: var(--ink-soft); text-transform:uppercase; letter-spacing:0.4px; margin-bottom:5px; }
+  input, select, textarea{ width:100%; padding:9px 10px; border:1px solid var(--input-border); border-radius:6px; font-size:0.92rem; background:var(--input-bg); color:var(--ink); font-family:inherit; }
+  input:focus, select:focus, textarea:focus{ outline:2px solid var(--amber); outline-offset:1px; border-color: var(--amber); }
+  input[readonly]{ background:var(--readonly-bg); color:var(--ink-soft); cursor:not-allowed; }
+  .field{ margin-bottom:0; }
+  .actions{ margin-top:16px; display:flex; gap:10px; flex-wrap:wrap; align-items:center; }
+  button.btn{ background: var(--steel); color:#fff; border:none; padding:10px 20px; border-radius:7px; font-size:0.9rem; font-weight:600; cursor:pointer; transition: background .15s ease; }
+  button.btn:hover{ background: var(--steel-dark); }
+  button.btn.primary{ background: var(--amber); }
+  button.btn.primary:hover{ background: var(--amber-dark); }
+  button.btn.ghost{ background: transparent; color: var(--steel); border:1px solid var(--steel); }
+  button.btn.ghost:hover{ background:var(--ghost-hover); }
+  :root[data-theme="dark"] button.btn.ghost{ color: var(--ink); border-color: var(--ink-soft); }
+  button.btn.danger{ background: var(--bad); }
+  button.btn.small{ padding:5px 10px; font-size:0.78rem; border-radius:5px; }
+  table{ width:100%; border-collapse:collapse; font-size:0.88rem; }
+  th, td{ text-align:left; padding:8px 10px; border-bottom:1px solid var(--line); }
+  th{ background:var(--th-bg); color:var(--ink-soft); text-transform:uppercase; font-size:0.72rem; letter-spacing:0.4px; }
+  tr:hover td{ background:var(--row-hover); }
+  .qty-col{ text-align:right; font-variant-numeric: tabular-nums; }
+  .pill{ display:inline-block; padding:2px 9px; border-radius:20px; font-size:0.72rem; font-weight:600; background:var(--pill-bg); color:var(--pill-text); }
+  .empty-state{ text-align:center; color:var(--ink-soft); padding:30px 10px; font-size:0.9rem; }
+  .summary-cards{ display:grid; grid-template-columns: repeat(auto-fit, minmax(150px,1fr)); gap:12px; margin-bottom:18px; }
+  .summary-card{ background: var(--steel-dark); color:#fff; border-radius: var(--radius); padding:16px; text-align:center; }
+  .summary-card .num{ font-size:1.7rem; font-weight:700; color:#ffd9a8; }
+  .summary-card .label{ font-size:0.72rem; text-transform:uppercase; letter-spacing:0.5px; color:#b8c2d1; margin-top:4px; }
+  .filter-row{ display:grid; grid-template-columns: repeat(auto-fit, minmax(140px,1fr)); gap:12px; margin-bottom:14px; }
+  .note-banner{ background:var(--note-bg); border:1px solid var(--note-border); color:var(--note-text); padding:10px 14px; border-radius:7px; font-size:0.82rem; margin-bottom:14px; }
+  .import-summary{ font-size:0.85rem; color:var(--ink-soft); margin-top:8px; }
+  .import-summary strong{ color: var(--good); }
+  .import-summary .warn{ color: var(--bad); font-weight:600; }
+  a.file-btn{ display:inline-block; background: var(--steel); color:#fff; padding:9px 18px; border-radius:7px; font-size:0.9rem; font-weight:600; cursor:pointer; text-decoration:none; }
+  a.file-btn:hover{ background: var(--steel-dark); }
+  input[type=file]{ display:none; }
+  .row-actions{ display:flex; gap:6px; }
+  #toast{ position:fixed; bottom:20px; right:20px; background: var(--steel-dark); color:#fff; padding:12px 18px; border-radius:8px; font-size:0.88rem; opacity:0; transform: translateY(10px); transition: all .25s ease; pointer-events:none; z-index:999; }
+  #toast.show{ opacity:1; transform:translateY(0); }
+  .add-row{ display:flex; gap:8px; margin-top:12px; flex-wrap:wrap; }
+  .add-row input, .add-row select{ flex:1; min-width:120px; }
+  .muted{ color: var(--ink-soft); font-size:0.8rem; }
+  .chart-wrap{ position:relative; height:230px; margin-bottom:16px; }
+  .chart-wrap.tall{ height:280px; }
+  @media print{
+    header, nav.tabs, .no-print{ display:none !important; }
+    body{ background:#fff !important; color:#000 !important; }
+    :root, :root[data-theme="dark"]{
+      --bg:#fff; --panel:#fff; --ink:#000; --ink-soft:#444; --line:#ccc;
+      --th-bg:#f0f0f0; --row-hover:#fff; --pill-bg:#eee; --pill-text:#000;
+      --note-bg:#fff; --note-border:#ccc; --note-text:#333;
+      --input-border:#ccc; --readonly-bg:#f5f5f5; --input-bg:#fff;
+      --amber:#c2650a; --steel:#33445c; --steel-dark:#202b3b;
+    }
+    .card{ border:none; box-shadow:none; padding:0; margin-bottom:20px; break-inside: avoid; }
+    main{ padding:0; }
+    #panel-entry, #panel-manage{ display:none !important; }
+  }
+</style>
+</head>
+<body>
+
+<header>
+  <div class="header-left">
+    <div class="logo-badge">📦</div>
+    <div>
+      <h1>AII Crating Production Tracker</h1>
+      <div class="sub">Amendola Industries — Crating &amp; Skid Material Production Log</div>
+    </div>
+  </div>
+  <nav class="tabs no-print">
+    <button id="tab-entry-btn" class="active" onclick="switchTab('entry')">Entry</button>
+    <button id="tab-dashboard-btn" onclick="switchTab('dashboard')">Dashboard</button>
+    <button id="tab-manage-btn" onclick="switchTab('manage')">Manage</button>
+    <button id="theme-toggle-btn" onclick="toggleTheme()" title="Toggle dark mode">🌙</button>
+  </nav>
+</header>
+
+<main>
+
+  <!-- ENTRY PANEL -->
+  <section id="panel-entry" class="panel active">
+
+    <div class="card">
+      <h2>Log Production</h2>
+      <div class="grid">
+        <div class="field">
+          <label for="f-date">Date</label>
+          <input type="date" id="f-date">
+        </div>
+        <div class="field">
+          <label for="f-emp1">Employee</label>
+          <select id="f-emp1"></select>
+        </div>
+        <div class="field">
+          <label for="f-emp2">2nd Employee (optional)</label>
+          <select id="f-emp2"></select>
+        </div>
+        <div class="field">
+          <label for="f-material">Material</label>
+          <select id="f-material"></select>
+        </div>
+        <div class="field">
+          <label for="f-description">Description</label>
+          <input type="text" id="f-description" readonly placeholder="Auto-filled from material">
+        </div>
+        <div class="field">
+          <label for="f-qty">Quantity</label>
+          <input type="number" id="f-qty" min="1" step="1" placeholder="e.g. 50">
+        </div>
+      </div>
+      <div class="actions">
+        <button class="btn primary" onclick="submitEntry()">Add Entry</button>
+        <button class="btn ghost" onclick="resetForm()">Clear</button>
+        <span id="edit-indicator" style="display:none; color:var(--amber-dark); font-weight:600; font-size:0.85rem;">Editing existing entry — Add Entry will save changes</span>
+      </div>
+    </div>
+
+    <div class="card">
+      <h2>Import Legacy CSV</h2>
+      <div class="note-banner">
+        Import a CSV with columns <strong>EMPLOYEES, DESCRIPTION, Date, MATERIALL, QTY</strong> (e.g. exported from Notion). If a row's material matches one on your Manage list, its description is filled in automatically; unmatched rows are filed under MISC with the original text kept as the description, so nothing is lost.
+      </div>
+      <label class="file-btn" for="csv-file">Choose CSV File</label>
+      <input type="file" id="csv-file" accept=".csv" onchange="handleCsvImport(event)">
+      <div id="import-summary" class="import-summary"></div>
+    </div>
+
+    <div class="card">
+      <h2>Recent Entries</h2>
+      <div id="recent-entries-wrap"></div>
+    </div>
+
+  </section>
+
+  <!-- DASHBOARD PANEL -->
+  <section id="panel-dashboard" class="panel">
+
+    <div class="card no-print">
+      <h2>Filters</h2>
+      <div class="filter-row">
+        <div class="field">
+          <label for="d-year">Year</label>
+          <select id="d-year" onchange="renderDashboard()"></select>
+        </div>
+        <div class="field">
+          <label for="d-period">Period</label>
+          <select id="d-period" onchange="renderDashboard()"></select>
+        </div>
+        <div class="field">
+          <label for="d-employee">Employee</label>
+          <select id="d-employee" onchange="renderDashboard()"></select>
+        </div>
+        <div class="field">
+          <label for="d-description">Description</label>
+          <select id="d-description" onchange="renderDashboard()"></select>
+        </div>
+        <div class="field">
+          <label for="d-material">Material</label>
+          <select id="d-material" onchange="renderDashboard()"></select>
+        </div>
+      </div>
+      <div class="actions">
+        <button class="btn ghost" onclick="clearFilters()">Clear Filters</button>
+        <button class="btn" onclick="window.print()">Print / Save PDF</button>
+        <button class="btn" onclick="exportFilteredCsv()">Export CSV</button>
+      </div>
+    </div>
+
+    <div id="dashboard-report">
+      <div class="summary-cards" id="summary-cards"></div>
+      <div class="two-col">
+        <div class="card">
+          <div class="card-head">
+            <h2>Totals by Employee</h2>
+            <div class="chart-type-toggle no-print" data-chart="employee">
+              <button class="chart-type-btn active" data-type="bar" onclick="setChartType('employee','bar')">Bar</button>
+              <button class="chart-type-btn" data-type="pie" onclick="setChartType('employee','pie')">Pie</button>
+              <button class="chart-type-btn" data-type="line" onclick="setChartType('employee','line')">Line</button>
+            </div>
+          </div>
+          <div class="chart-wrap"><canvas id="chart-employee"></canvas></div>
+          <div id="totals-employee"></div>
+        </div>
+        <div class="card">
+          <div class="card-head">
+            <h2>Totals by Material</h2>
+            <div class="chart-type-toggle no-print" data-chart="material">
+              <button class="chart-type-btn active" data-type="bar" onclick="setChartType('material','bar')">Bar</button>
+              <button class="chart-type-btn" data-type="pie" onclick="setChartType('material','pie')">Pie</button>
+              <button class="chart-type-btn" data-type="line" onclick="setChartType('material','line')">Line</button>
+            </div>
+          </div>
+          <div class="chart-wrap tall"><canvas id="chart-material"></canvas></div>
+          <div id="totals-material"></div>
+        </div>
+      </div>
+      <div class="card">
+        <h2>Daily Output</h2>
+        <div class="chart-wrap"><canvas id="chart-daily"></canvas></div>
+        <div id="totals-date"></div>
+      </div>
+    </div>
+
+  </section>
+
+  <!-- MANAGE PANEL -->
+  <section id="panel-manage" class="panel">
+
+    <div class="card">
+      <h2>Materials</h2>
+      <p class="muted">Every material is tied to one description. Picking that material on the Entry tab auto-fills its description.</p>
+      <div id="manage-materials-wrap"></div>
+      <div class="add-row">
+        <input type="text" id="m-new-material" placeholder="New material name (e.g. 2 X 4 X 30&quot; DADO)">
+        <input type="text" id="m-new-material-desc" placeholder="Description (e.g. FOR FENCES AND GATE)" list="existing-descriptions">
+        <datalist id="existing-descriptions"></datalist>
+        <button class="btn primary small" onclick="addMaterial()">Add Material</button>
+      </div>
+      <p class="muted">Type a new description or reuse an existing one — start typing to see suggestions.</p>
+    </div>
+
+    <div class="card">
+      <h2>Employees</h2>
+      <p class="muted">Removing an employee only affects future entries. If two names are actually the same person (e.g. a typo variant), use Merge instead to combine their logged history.</p>
+      <div id="manage-employees-wrap"></div>
+      <div class="add-row">
+        <input type="text" id="m-new-employee" placeholder="New employee name">
+        <button class="btn primary small" onclick="addEmployee()">Add</button>
+      </div>
+    </div>
+
+  </section>
+
+</main>
+
+<div id="toast"></div>
+
+<script>
+/* ===================== CONFIG / DEFAULTS ===================== */
+
+const MISC = "MISC";
+
+const DEFAULT_DESCRIPTIONS = [
+  "FOR FENCES AND GATE","FOR SMALL ITEMS","CRATING","FOR DISTRIBUTION",
+  "4' SKIDS","5' SKIDS","FOR 72\" GATE SHOP SKID","FOR 80\" GATE SHOP SKID",
+  "FOR STOCK GATE", MISC
+];
+
+const DEFAULT_MATERIALS = [
+  {name:"4' NEW", description:"FOR FENCES AND GATE"},
+  {name:"5' NEW", description:"FOR FENCES AND GATE"},
+  {name:"6' NEW", description:"FOR FENCES AND GATE"},
+  {name:"4' REPAIR", description:"FOR FENCES AND GATE"},
+  {name:"5' REPAIR", description:"FOR FENCES AND GATE"},
+  {name:"6' REPAIR", description:"FOR FENCES AND GATE"},
+  {name:"ECONOMIC REPAIR", description:"FOR SMALL ITEMS"},
+  {name:"2 X 4 X 36\" DADO", description:"CRATING"},
+  {name:"1 X 6 X 58\"", description:"CRATING"},
+  {name:"1 X 6 X 70\"", description:"CRATING"},
+  {name:"2 X 4 X 48\" DADO", description:"FOR DISTRIBUTION"},
+  {name:"2 X 4 X 24\" DADO", description:"FOR DISTRIBUTION"},
+  {name:"2 X 3 X 53-1/2\"", description:"4' SKIDS"},
+  {name:"2 X 3 X 57-1/2\" DADO", description:"4' SKIDS"},
+  {name:"2 X 3 X 65-1/2\"", description:"4' SKIDS"},
+  {name:"2 X 3 X 69-1/2\" DADO", description:"5' SKIDS"},
+  {name:"2 X 3 X 42\"", description:"FOR 72\" GATE SHOP SKID"},
+  {name:"2 X 4 X 45\" DADO", description:"FOR 80\" GATE SHOP SKID"},
+  {name:"GATE SHOP SKID 72\"", description:"FOR STOCK GATE"},
+  {name:"GATE SHOP SKIDS 80\"", description:"FOR STOCK GATE"}
+];
+
+const DEFAULT_EMPLOYEES = [
+  "ANTONIO","ARTURO","BENNY","DAVID","GABRIEL","GUZMAN","JAIRO",
+  "JENDY","JOSE","JOSE LUIS","JUAN","NICOLAS","PABLO","VALENTIN"
+];
+
+const ENTRIES_KEY = "aii_crating_production_log";
+const MATERIALS_KEY = "aii_crating_materials_v2";
+const DESCRIPTIONS_KEY = "aii_crating_descriptions_v2";
+const EMPLOYEES_KEY = "aii_crating_employees_v2";
+
+// Known legacy typo/alias fixes seen in old Notion exports (used only during CSV import)
+const EMPLOYEE_ALIASES = {
+  "ANTHONIO": "ANTONIO",
+  "GUSMAN": "GUZMAN",
+  "GUZAMAN": "GUZMAN",
+  "VALENTION": "VALENTIN",
+  "VALENTI": "VALENTIN",
+  "NICHOLAS": "NICOLAS"
+};
+const DESCRIPTION_ALIASES = {
+  "4\u2019 SKIDS": "4' SKIDS",
+  "FOR 72\u201D GATE SHOP SKID": "FOR 72\" GATE SHOP SKID",
+  "FOR 80\u201D GATE SHOP SKID": "FOR 80\" GATE SHOP SKID"
+};
+
+/* ===================== STATE ===================== */
+
+let entries = [];
+let materials = [];      // [{name, description}]
+let descriptions = [];   // [string]
+let employees = [];      // [string]
+let editingId = null;
+
+let chartEmployee = null, chartMaterial = null, chartDaily = null;
+const THEME_KEY = "aii_crating_theme";
+
+/* ===================== STORAGE ===================== */
+
+function loadJson(key, fallback){
+  try{
+    const raw = localStorage.getItem(key);
+    return raw ? JSON.parse(raw) : fallback;
+  }catch(e){ return fallback; }
+}
+function saveJson(key, val){
+  try{ localStorage.setItem(key, JSON.stringify(val)); }
+  catch(e){ showToast("Storage error — changes may not be saved."); }
+}
+
+function loadAll(){
+  entries = loadJson(ENTRIES_KEY, []);
+  materials = loadJson(MATERIALS_KEY, null) || JSON.parse(JSON.stringify(DEFAULT_MATERIALS));
+  descriptions = loadJson(DESCRIPTIONS_KEY, null) || [...DEFAULT_DESCRIPTIONS];
+  employees = loadJson(EMPLOYEES_KEY, null) || [...DEFAULT_EMPLOYEES];
+  saveJson(MATERIALS_KEY, materials);
+  saveJson(DESCRIPTIONS_KEY, descriptions);
+  saveJson(EMPLOYEES_KEY, employees);
+}
+function saveEntries(){ saveJson(ENTRIES_KEY, entries); }
+function saveMaterials(){ saveJson(MATERIALS_KEY, materials); }
+function saveDescriptions(){ saveJson(DESCRIPTIONS_KEY, descriptions); }
+function saveEmployees(){ saveJson(EMPLOYEES_KEY, employees); }
+
+/* ===================== LOOKUP HELPERS ===================== */
+
+function descriptionForMaterial(materialName){
+  const m = materials.find(x=>x.name === materialName);
+  return m ? m.description : null;
+}
+function materialsForDescription(desc){
+  return materials.filter(m=>m.description === desc).map(m=>m.name);
+}
+
+/* ===================== UI SETUP ===================== */
+
+function populateSelect(select, options, includeBlank, blankLabel){
+  select.innerHTML = "";
+  if(includeBlank){
+    const opt = document.createElement("option");
+    opt.value = "";
+    opt.textContent = blankLabel || "— None —";
+    select.appendChild(opt);
+  }
+  options.forEach(o=>{
+    const opt = document.createElement("option");
+    opt.value = o;
+    opt.textContent = o;
+    select.appendChild(opt);
+  });
+}
+
+function buildMaterialSelectOptions(select){
+  select.innerHTML = "";
+  const miscOpt = document.createElement("option");
+  miscOpt.value = MISC;
+  miscOpt.textContent = "MISC / Custom Entry";
+  select.appendChild(miscOpt);
+
+  descriptions.filter(d=>d!==MISC).forEach(desc=>{
+    const names = materialsForDescription(desc);
+    if(names.length === 0) return;
+    const group = document.createElement("optgroup");
+    group.label = desc;
+    names.forEach(n=>{
+      const opt = document.createElement("option");
+      opt.value = n;
+      opt.textContent = n;
+      group.appendChild(opt);
+    });
+    select.appendChild(group);
+  });
+}
+
+function initForm(){
+  populateSelect(document.getElementById("f-emp1"), employees, false);
+  populateSelect(document.getElementById("f-emp2"), employees, true, "— None —");
+  buildMaterialSelectOptions(document.getElementById("f-material"));
+  document.getElementById("f-date").value = todayIso();
+  document.getElementById("f-material").addEventListener("change", onMaterialChange);
+  onMaterialChange();
+}
+
+function onMaterialChange(){
+  const mat = document.getElementById("f-material").value;
+  const descField = document.getElementById("f-description");
+  if(mat === MISC){
+    descField.readOnly = false;
+    descField.value = "";
+    descField.placeholder = "Describe this entry";
+    descField.focus();
+  }else{
+    descField.readOnly = true;
+    descField.value = descriptionForMaterial(mat) || "";
+    descField.placeholder = "Auto-filled from material";
+  }
+}
+
+function todayIso(){
+  const d = new Date();
+  const tz = d.getTimezoneOffset() * 60000;
+  return new Date(d - tz).toISOString().slice(0,10);
+}
+
+/* ===================== TABS ===================== */
+
+function switchTab(name){
+  document.getElementById("panel-entry").classList.toggle("active", name==="entry");
+  document.getElementById("panel-dashboard").classList.toggle("active", name==="dashboard");
+  document.getElementById("panel-manage").classList.toggle("active", name==="manage");
+  document.getElementById("tab-entry-btn").classList.toggle("active", name==="entry");
+  document.getElementById("tab-dashboard-btn").classList.toggle("active", name==="dashboard");
+  document.getElementById("tab-manage-btn").classList.toggle("active", name==="manage");
+  if(name === "dashboard"){
+    initDashboardFilters();
+    renderDashboard();
+  }
+  if(name === "manage"){
+    renderManage();
+  }
+}
+
+/* ===================== ENTRY SUBMISSION ===================== */
+
+function submitEntry(){
+  const date = document.getElementById("f-date").value;
+  const emp1 = document.getElementById("f-emp1").value;
+  const emp2 = document.getElementById("f-emp2").value;
+  const material = document.getElementById("f-material").value;
+  const description = document.getElementById("f-description").value.trim();
+  const qty = parseInt(document.getElementById("f-qty").value, 10);
+
+  if(!date){ showToast("Please pick a date."); return; }
+  if(!emp1){ showToast("Please pick an employee."); return; }
+  if(!material){ showToast("Please pick a material."); return; }
+  if(material === MISC && !description){ showToast("Please enter a description for this MISC entry."); return; }
+  if(!qty || qty <= 0){ showToast("Please enter a valid quantity."); return; }
+
+  const emps = emp2 && emp2 !== emp1 ? [emp1, emp2] : [emp1];
+
+  const entry = {
+    id: editingId || (Date.now() + "-" + Math.random().toString(36).slice(2,7)),
+    date,
+    employees: emps,
+    material,
+    description: material === MISC ? description : (descriptionForMaterial(material) || description),
+    qty
+  };
+
+  if(editingId){
+    const idx = entries.findIndex(e=>e.id === editingId);
+    if(idx > -1) entries[idx] = entry;
+    showToast("Entry updated.");
+  }else{
+    entries.push(entry);
+    showToast("Entry added.");
+  }
+
+  saveEntries();
+  resetForm();
+  renderRecentEntries();
+}
+
+function resetForm(){
+  editingId = null;
+  document.getElementById("edit-indicator").style.display = "none";
+  document.getElementById("f-date").value = todayIso();
+  document.getElementById("f-emp1").selectedIndex = 0;
+  document.getElementById("f-emp2").selectedIndex = 0;
+  document.getElementById("f-material").selectedIndex = 0;
+  onMaterialChange();
+  document.getElementById("f-qty").value = "";
+}
+
+function editEntry(id){
+  const e = entries.find(x=>x.id === id);
+  if(!e) return;
+  editingId = id;
+  document.getElementById("edit-indicator").style.display = "inline";
+  document.getElementById("f-date").value = e.date;
+  document.getElementById("f-emp1").value = e.employees[0] || "";
+  document.getElementById("f-emp2").value = e.employees[1] || "";
+  document.getElementById("f-material").value = e.material;
+  onMaterialChange();
+  if(e.material === MISC){
+    document.getElementById("f-description").value = e.description || "";
+  }
+  document.getElementById("f-qty").value = e.qty;
+  window.scrollTo({top:0, behavior:"smooth"});
+}
+
+function deleteEntry(id){
+  if(!confirm("Delete this entry? This cannot be undone.")) return;
+  entries = entries.filter(e=>e.id !== id);
+  saveEntries();
+  renderRecentEntries();
+  showToast("Entry deleted.");
+}
+
+/* ===================== RECENT ENTRIES TABLE ===================== */
+
+function renderRecentEntries(){
+  const wrap = document.getElementById("recent-entries-wrap");
+  const sorted = [...entries].sort((a,b)=> (b.date + b.id).localeCompare(a.date + a.id));
+  const recent = sorted.slice(0, 25);
+
+  if(recent.length === 0){
+    wrap.innerHTML = '<div class="empty-state">No entries logged yet. Add your first entry above.</div>';
+    return;
+  }
+
+  let html = '<table><thead><tr><th>Date</th><th>Employee(s)</th><th>Material</th><th>Description</th><th class="qty-col">Qty</th><th class="no-print">Actions</th></tr></thead><tbody>';
+  recent.forEach(e=>{
+    html += `<tr>
+      <td>${formatDateDisplay(e.date)}</td>
+      <td>${e.employees.join(" &amp; ")}</td>
+      <td><span class="pill">${escapeHtml(e.material)}</span></td>
+      <td>${escapeHtml(e.description)}</td>
+      <td class="qty-col">${e.qty}</td>
+      <td class="no-print">
+        <div class="row-actions">
+          <button class="btn ghost small" onclick="editEntry('${e.id}')">Edit</button>
+          <button class="btn danger small" onclick="deleteEntry('${e.id}')">Delete</button>
+        </div>
+      </td>
+    </tr>`;
+  });
+  html += '</tbody></table>';
+  if(entries.length > 25){
+    html += `<div class="import-summary">Showing 25 most recent of ${entries.length} total entries. Use the Dashboard tab to see everything.</div>`;
+  }
+  wrap.innerHTML = html;
+}
+
+function formatDateDisplay(iso){
+  if(!iso) return "";
+  const [y,m,d] = iso.split("-");
+  return `${m}/${d}/${y}`;
+}
+function escapeHtml(str){
+  const div = document.createElement("div");
+  div.textContent = str == null ? "" : String(str);
+  return div.innerHTML;
+}
+
+/* ===================== CSV IMPORT ===================== */
+
+function parseCsv(text){
+  const rows = [];
+  let row = [];
+  let field = "";
+  let inQuotes = false;
+  text = text.replace(/^\uFEFF/, "");
+  for(let i=0; i<text.length; i++){
+    const c = text[i];
+    if(inQuotes){
+      if(c === '"'){
+        if(text[i+1] === '"'){ field += '"'; i++; }
+        else{ inQuotes = false; }
+      }else{ field += c; }
+    }else{
+      if(c === '"'){ inQuotes = true; }
+      else if(c === ','){ row.push(field); field = ""; }
+      else if(c === '\r'){ /* ignore */ }
+      else if(c === '\n'){ row.push(field); field = ""; rows.push(row); row = []; }
+      else{ field += c; }
+    }
+  }
+  if(field.length > 0 || row.length > 0){ row.push(field); rows.push(row); }
+  return rows.filter(r => r.length > 1 || (r[0] && r[0].trim() !== ""));
+}
+
+function normalizeText(s){
+  return s.trim().replace(/\u2019/g, "'").replace(/[\u201C\u201D]/g, '"').replace(/\s+/g," ");
+}
+
+function normalizeDescriptionRaw(raw){
+  let c = normalizeText(raw);
+  if(DESCRIPTION_ALIASES[raw.trim()]) return DESCRIPTION_ALIASES[raw.trim()];
+  const found = descriptions.find(d => d.toUpperCase() === c.toUpperCase());
+  return found || null;
+}
+
+function findMaterialByRawName(raw){
+  let m = normalizeText(raw);
+  m = m.replace(/(\d+)\s+(\d+\/\d+)/, "$1-$2"); // "57 1/2" -> "57-1/2"
+  const found = materials.find(x => x.name.toUpperCase() === m.toUpperCase());
+  return found || null;
+}
+
+function splitEmployees(raw){
+  let str = raw.trim();
+  if(!str) return null;
+  Object.keys(EMPLOYEE_ALIASES).forEach(bad=>{
+    const re = new RegExp("\\b" + bad + "\\b", "gi");
+    str = str.replace(re, EMPLOYEE_ALIASES[bad]);
+  });
+  let parts = str.split(/\s*&\s*|\s+AND\s+|\s+and\s+|\s+y\s+/i).map(p=>p.trim()).filter(Boolean);
+  if(parts.length === 1){
+    const words = parts[0].split(/\s+/);
+    if(words.length === 2){
+      const a = words[0].toUpperCase(), b = words[1].toUpperCase();
+      if(employees.includes(a) && employees.includes(b)) parts = [a,b];
+    }
+  }
+  parts = parts.flatMap(p => p.split(",").map(x=>x.trim())).filter(Boolean);
+  return parts.map(p=>p.toUpperCase().trim()).slice(0,2);
+}
+
+function parseLegacyDate(raw){
+  let str = raw.trim();
+  if(!str) return null;
+  if(str.includes("\u2192")) str = str.split("\u2192")[0].trim();
+  if(str.includes("->")) str = str.split("->")[0].trim();
+  const MONTHS = {jan:1,feb:2,mar:3,apr:4,may:5,jun:6,jul:7,aug:8,sep:9,oct:10,nov:11,dec:12};
+  let m = str.match(/^(\d{1,2})-([A-Za-z]{3,})-(\d{2,4})$/);
+  if(m){
+    const mon = MONTHS[m[2].slice(0,3).toLowerCase()];
+    if(mon){ let yr = parseInt(m[3],10); if(yr < 100) yr += 2000; return isoDate(yr, mon, parseInt(m[1],10)); }
+  }
+  m = str.match(/^([A-Za-z]+)\s+(\d{1,2}),?\s+(\d{4})$/);
+  if(m){ const mon = MONTHS[m[1].slice(0,3).toLowerCase()]; if(mon) return isoDate(parseInt(m[3],10), mon, parseInt(m[2],10)); }
+  m = str.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if(m) return str;
+  return null;
+}
+function isoDate(y,m,d){ return `${y}-${String(m).padStart(2,"0")}-${String(d).padStart(2,"0")}`; }
+
+function handleCsvImport(event){
+  const file = event.target.files[0];
+  if(!file) return;
+  const reader = new FileReader();
+  reader.onload = function(e){
+    const rows = parseCsv(e.target.result);
+    if(rows.length === 0){
+      document.getElementById("import-summary").innerHTML = '<span class="warn">No rows found in file.</span>';
+      return;
+    }
+    const header = rows[0].map(h=>h.trim().toUpperCase());
+    const idxEmp = header.indexOf("EMPLOYEES");
+    const idxDesc = header.indexOf("DESCRIPTION");
+    const idxDate = header.indexOf("DATE");
+    const idxMat = header.findIndex(h=>h.startsWith("MATERIAL"));
+    const idxQty = header.indexOf("QTY");
+
+    if(idxEmp === -1 || idxDate === -1 || idxQty === -1){
+      document.getElementById("import-summary").innerHTML = '<span class="warn">CSV must include EMPLOYEES, Date, and QTY columns.</span>';
+      return;
+    }
+
+    let imported = 0, skipped = 0, miscFallback = 0;
+    const skipReasons = [];
+
+    for(let i=1; i<rows.length; i++){
+      const r = rows[i];
+      if(!r || r.every(c=>!c || !c.trim())) continue;
+
+      const empRaw = (r[idxEmp]||"").trim();
+      const descRaw = (r[idxDesc]||"").trim();
+      const dateRaw = (r[idxDate]||"").trim();
+      const matRaw = (r[idxMat]||"").trim();
+      const qtyRaw = (r[idxQty]||"").trim();
+
+      const qty = parseInt(qtyRaw, 10);
+      const date = parseLegacyDate(dateRaw);
+      const emps = splitEmployees(empRaw);
+
+      if(!date || !emps || emps.length === 0 || !qty || qty <= 0){
+        skipped++;
+        skipReasons.push(`Row ${i+1}: missing/invalid date, employee, or quantity`);
+        continue;
+      }
+
+      const foundMaterial = matRaw ? findMaterialByRawName(matRaw) : null;
+      let material, description;
+      if(foundMaterial){
+        material = foundMaterial.name;
+        description = foundMaterial.description;
+      }else{
+        material = MISC;
+        description = [descRaw, matRaw].filter(Boolean).join(" / ") || "Imported (unmatched)";
+        miscFallback++;
+      }
+
+      entries.push({
+        id: Date.now() + "-" + Math.random().toString(36).slice(2,7) + "-" + i,
+        date, employees: emps, material, description, qty
+      });
+      imported++;
+    }
+
+    saveEntries();
+    renderRecentEntries();
+
+    let summary = `<strong>${imported} entries imported.</strong>`;
+    if(miscFallback > 0) summary += ` ${miscFallback} filed under MISC (material not recognized).`;
+    if(skipped > 0){
+      summary += ` <span class="warn">${skipped} rows skipped.</span>`;
+      summary += `<details style="margin-top:6px;"><summary style="cursor:pointer;">View skipped rows</summary><ul>${skipReasons.map(r=>`<li>${escapeHtml(r)}</li>`).join("")}</ul></details>`;
+    }
+    document.getElementById("import-summary").innerHTML = summary;
+    event.target.value = "";
+  };
+  reader.readAsText(file);
+}
+
+/* ===================== THEME ===================== */
+
+function applyTheme(theme){
+  document.documentElement.setAttribute("data-theme", theme);
+  document.getElementById("theme-toggle-btn").textContent = theme === "dark" ? "☀️" : "🌙";
+  try{ localStorage.setItem(THEME_KEY, theme); }catch(e){}
+  if(document.getElementById("panel-dashboard").classList.contains("active")){
+    renderDashboard();
+  }
+}
+
+function toggleTheme(){
+  const current = document.documentElement.getAttribute("data-theme") || "light";
+  applyTheme(current === "dark" ? "light" : "dark");
+}
+
+function initTheme(){
+  let saved = "light";
+  try{ saved = localStorage.getItem(THEME_KEY) || "light"; }catch(e){}
+  document.documentElement.setAttribute("data-theme", saved);
+  document.getElementById("theme-toggle-btn").textContent = saved === "dark" ? "☀️" : "🌙";
+}
+
+/* ===================== CHARTS ===================== */
+
+const CHART_SWATCH = ["#c2650a","#33445c","#2f7d4f","#b23b3b","#7c5cbf","#1f8a9c","#a68a2e","#5c8a3b","#a13d7c","#3d5aa1","#c9862f","#5b7f97"];
+
+let employeeChartType = "bar";
+let materialChartType = "bar";
+
+function setChartType(which, type){
+  if(which === "employee") employeeChartType = type;
+  else if(which === "material") materialChartType = type;
+
+  document.querySelectorAll(`.chart-type-toggle[data-chart="${which}"] .chart-type-btn`).forEach(btn=>{
+    btn.classList.toggle("active", btn.dataset.type === type);
+  });
+
+  if(document.getElementById("panel-dashboard").classList.contains("active")){
+    renderDashboard();
+  }
+}
+
+function getChartPalette(forceLight){
+  const isDark = !forceLight && document.documentElement.getAttribute("data-theme") === "dark";
+  return isDark
+    ? { text:"#aab2c0", grid:"#333b47", bar:"#e2823a", bar2:"#6c86ab", line:"#e2823a", fill:"#e2823a33", panel:"#1b2129" }
+    : { text:"#5b6472", grid:"#e6e2d8", bar:"#c2650a", bar2:"#33445c", line:"#c2650a", fill:"#c2650a2b", panel:"#ffffff" };
+}
+
+function destroyChart(c){ if(c) c.destroy(); }
+
+// Builds a Chart.js config for the same labels/values in whichever type is currently selected.
+function buildChartConfig(type, labels, values, palette, baseColor){
+  if(type === "pie"){
+    return {
+      type: "doughnut",
+      data: { labels, datasets:[{ data: values, backgroundColor: labels.map((_,i)=>CHART_SWATCH[i % CHART_SWATCH.length]), borderColor: palette.panel, borderWidth:2 }] },
+      options: {
+        responsive:true, maintainAspectRatio:false,
+        plugins:{ legend:{ position:"right", labels:{ color:palette.text, boxWidth:12, font:{size:10.5}, padding:8 } } }
+      }
+    };
+  }
+  if(type === "line"){
+    return {
+      type: "line",
+      data: { labels, datasets:[{ label:"Pieces", data: values, borderColor: baseColor, backgroundColor: baseColor+"33", fill:true, tension:0.3, pointRadius:3 }] },
+      options: {
+        responsive:true, maintainAspectRatio:false,
+        plugins:{ legend:{display:false} },
+        scales:{
+          x:{ ticks:{color:palette.text, maxRotation:60, autoSkip:true, font:{size:10.5}}, grid:{display:false} },
+          y:{ ticks:{color:palette.text}, grid:{color:palette.grid}, beginAtZero:true }
+        }
+      }
+    };
+  }
+  // default: vertical bar
+  return {
+    type: "bar",
+    data: { labels, datasets:[{ label:"Pieces", data: values, backgroundColor: baseColor, borderRadius:4, maxBarThickness:34 }] },
+    options: {
+      responsive:true, maintainAspectRatio:false,
+      plugins:{ legend:{display:false} },
+      scales:{
+        x:{ ticks:{color:palette.text, maxRotation:60, autoSkip:true, font:{size:10.5}}, grid:{display:false} },
+        y:{ ticks:{color:palette.text}, grid:{color:palette.grid}, beginAtZero:true }
+      }
+    }
+  };
+}
+
+function renderCharts(empRows, matRows, filtered, palette){
+  if(typeof Chart === "undefined"){
+    ["chart-employee","chart-material","chart-daily"].forEach(id=>{
+      const canvas = document.getElementById(id);
+      if(canvas && canvas.parentNode){
+        canvas.parentNode.innerHTML = '<div class="empty-state">Charts couldn\'t load (no internet connection to fetch the charting library). Tables below are still accurate.</div>';
+      }
+    });
+    return;
+  }
+
+  destroyChart(chartEmployee);
+  const empCtx = document.getElementById("chart-employee").getContext("2d");
+  chartEmployee = new Chart(empCtx, buildChartConfig(employeeChartType, empRows.map(r=>r[0]), empRows.map(r=>r[1]), palette, palette.bar));
+
+  destroyChart(chartMaterial);
+  const topMat = matRows.slice(0, 15);
+  const matCtx = document.getElementById("chart-material").getContext("2d");
+  chartMaterial = new Chart(matCtx, buildChartConfig(materialChartType, topMat.map(r=>r[0]), topMat.map(r=>r[1]), palette, palette.bar2));
+
+  destroyChart(chartDaily);
+  const dateMap = {};
+  filtered.forEach(e=>{ dateMap[e.date] = (dateMap[e.date]||0) + e.qty; });
+  const dates = Object.keys(dateMap).sort();
+  const dailyCtx = document.getElementById("chart-daily").getContext("2d");
+  chartDaily = new Chart(dailyCtx, {
+    type: "line",
+    data: { labels: dates.map(formatDateDisplay), datasets:[{ label:"Pieces", data: dates.map(d=>dateMap[d]), borderColor: palette.line, backgroundColor: palette.fill, fill:true, tension:0.3, pointRadius:2.5 }] },
+    options: {
+      responsive:true, maintainAspectRatio:false,
+      plugins:{ legend:{display:false} },
+      scales:{
+        x:{ ticks:{color:palette.text, maxRotation:60, autoSkip:true}, grid:{display:false} },
+        y:{ ticks:{color:palette.text}, grid:{color:palette.grid}, beginAtZero:true }
+      }
+    }
+  });
+}
+
+// Charts are canvas pixels, so a CSS theme switch alone won't recolor them — force a
+// light-palette redraw just before printing, then restore the on-screen theme after.
+window.addEventListener("beforeprint", function(){
+  if(document.getElementById("panel-dashboard").classList.contains("active")){
+    const filtered = getFilteredEntries();
+    const empRows = aggregate(filtered, e=>e.employees);
+    const matRows = aggregate(filtered, e=> e.material===MISC ? `MISC: ${e.description}` : e.material);
+    renderCharts(empRows, matRows, filtered, getChartPalette(true));
+  }
+});
+window.addEventListener("afterprint", function(){
+  if(document.getElementById("panel-dashboard").classList.contains("active")){
+    renderDashboard();
+  }
+});
+
+/* ===================== DASHBOARD ===================== */
+
+const PERIOD_MONTH_NAMES = ["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"];
+
+// Every year that appears in logged entries, plus the current year, newest first.
+function getEntryYears(){
+  const years = new Set();
+  entries.forEach(e=>{
+    const y = parseInt((e.date||"").slice(0,4), 10);
+    if(!isNaN(y)) years.add(y);
+  });
+  years.add(new Date().getFullYear());
+  return [...years].sort((a,b)=>b-a);
+}
+
+// Periods are calendar months: Period 1 = Jan ... Period 12 = Dec.
+function buildPeriodSelectOptions(select){
+  select.innerHTML = "";
+  const allOpt = document.createElement("option");
+  allOpt.value = "";
+  allOpt.textContent = "All Periods";
+  select.appendChild(allOpt);
+  PERIOD_MONTH_NAMES.forEach((mon,i)=>{
+    const opt = document.createElement("option");
+    opt.value = String(i+1);
+    opt.textContent = `Period ${i+1} (${mon})`;
+    select.appendChild(opt);
+  });
+}
+
+function initDashboardFilters(){
+  const empSel = document.getElementById("d-employee");
+  const descSel = document.getElementById("d-description");
+  populateSelect(empSel, employees, true, "All Employees");
+  populateSelect(descSel, descriptions, true, "All Descriptions");
+  descSel.onchange = ()=>{ updateDashboardMaterialOptions(); renderDashboard(); };
+  updateDashboardMaterialOptions();
+
+  populateSelect(document.getElementById("d-year"), getEntryYears(), true, "All Years");
+  buildPeriodSelectOptions(document.getElementById("d-period"));
+}
+
+function updateDashboardMaterialOptions(){
+  const desc = document.getElementById("d-description").value;
+  const matSel = document.getElementById("d-material");
+  const current = matSel.value;
+  let names;
+  if(desc && desc !== MISC){
+    names = materialsForDescription(desc);
+  }else if(desc === MISC){
+    names = [MISC];
+  }else{
+    names = [...materials.map(m=>m.name), MISC];
+  }
+  populateSelect(matSel, names, true, "All Materials");
+  if(names.includes(current)) matSel.value = current;
+}
+
+function clearFilters(){
+  document.getElementById("d-year").value = "";
+  document.getElementById("d-period").value = "";
+  document.getElementById("d-employee").value = "";
+  document.getElementById("d-description").value = "";
+  updateDashboardMaterialOptions();
+  renderDashboard();
+}
+
+function getFilteredEntries(){
+  const year = document.getElementById("d-year").value;
+  const period = document.getElementById("d-period").value;
+  const emp = document.getElementById("d-employee").value;
+  const desc = document.getElementById("d-description").value;
+  const mat = document.getElementById("d-material").value;
+
+  return entries.filter(e=>{
+    if(year && (e.date||"").slice(0,4) !== year) return false;
+    if(period && parseInt((e.date||"").slice(5,7),10) !== parseInt(period,10)) return false;
+    if(emp && !e.employees.includes(emp)) return false;
+    if(desc){
+      if(desc === MISC){ if(e.material !== MISC) return false; }
+      else{ if(e.description !== desc) return false; }
+    }
+    if(mat && e.material !== mat) return false;
+    return true;
+  });
+}
+
+function renderDashboard(){
+  const filtered = getFilteredEntries();
+  renderSummaryCards(filtered);
+
+  const empRows = aggregate(filtered, e=>e.employees);
+  const matRows = aggregate(filtered, e=> e.material===MISC ? `MISC: ${e.description}` : e.material);
+
+  renderTable("totals-employee", empRows, "Employee", "Pieces");
+  renderTable("totals-material", matRows, "Material", "Pieces");
+  renderTotalsByDate(filtered);
+
+  renderCharts(empRows, matRows, filtered, getChartPalette());
+}
+
+function renderSummaryCards(filtered){
+  const totalQty = filtered.reduce((s,e)=>s+e.qty,0);
+  const totalEntries = filtered.length;
+  const dates = filtered.map(e=>e.date).sort();
+  const range = dates.length ? `${formatDateDisplay(dates[0])} – ${formatDateDisplay(dates[dates.length-1])}` : "—";
+  const uniqueEmployees = new Set(filtered.flatMap(e=>e.employees)).size;
+  document.getElementById("summary-cards").innerHTML = `
+    <div class="summary-card"><div class="num">${totalQty.toLocaleString()}</div><div class="label">Total Pieces</div></div>
+    <div class="summary-card"><div class="num">${totalEntries}</div><div class="label">Entries</div></div>
+    <div class="summary-card"><div class="num">${uniqueEmployees}</div><div class="label">Employees Involved</div></div>
+    <div class="summary-card" style="font-size:0.85rem;"><div class="num" style="font-size:1rem;">${range}</div><div class="label">Date Range</div></div>
+  `;
+}
+
+function aggregate(filtered, keyFn){
+  const map = {};
+  filtered.forEach(e=>{
+    const keys = keyFn(e);
+    (Array.isArray(keys) ? keys : [keys]).forEach(k=>{
+      if(k == null) return;
+      map[k] = (map[k]||0) + e.qty;
+    });
+  });
+  return Object.entries(map).sort((a,b)=>b[1]-a[1]);
+}
+
+function renderTable(containerId, rows, labelHeader, valueHeader){
+  const el = document.getElementById(containerId);
+  if(rows.length === 0){ el.innerHTML = '<div class="empty-state">No data for the current filters.</div>'; return; }
+  const total = rows.reduce((s,r)=>s+r[1],0);
+  let html = `<table><thead><tr><th>${labelHeader}</th><th class="qty-col">${valueHeader}</th><th class="qty-col">% of Total</th></tr></thead><tbody>`;
+  rows.forEach(([label,val])=>{
+    const pct = total ? ((val/total)*100).toFixed(1) : "0.0";
+    html += `<tr><td>${escapeHtml(label)}</td><td class="qty-col">${val.toLocaleString()}</td><td class="qty-col">${pct}%</td></tr>`;
+  });
+  html += `</tbody></table>`;
+  el.innerHTML = html;
+}
+
+function renderTotalsByDate(filtered){
+  const map = {};
+  filtered.forEach(e=>{ map[e.date] = (map[e.date]||0) + e.qty; });
+  const rows = Object.entries(map).sort((a,b)=> b[0].localeCompare(a[0]));
+  const el = document.getElementById("totals-date");
+  if(rows.length === 0){ el.innerHTML = '<div class="empty-state">No data for the current filters.</div>'; return; }
+  let html = `<table><thead><tr><th>Date</th><th class="qty-col">Pieces Produced</th></tr></thead><tbody>`;
+  rows.forEach(([date,val])=>{ html += `<tr><td>${formatDateDisplay(date)}</td><td class="qty-col">${val.toLocaleString()}</td></tr>`; });
+  html += `</tbody></table>`;
+  el.innerHTML = html;
+}
+
+function exportFilteredCsv(){
+  const filtered = getFilteredEntries();
+  if(filtered.length === 0){ showToast("No data to export for current filters."); return; }
+  const header = ["Date","Employees","Material","Description","Qty"];
+  const lines = [header.join(",")];
+  [...filtered].sort((a,b)=>a.date.localeCompare(b.date)).forEach(e=>{
+    const row = [e.date, e.employees.join(" & "), e.material, e.description, e.qty]
+      .map(v => `"${String(v).replace(/"/g,'""')}"`);
+    lines.push(row.join(","));
+  });
+  const blob = new Blob([lines.join("\n")], {type:"text/csv;charset=utf-8;"});
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = `crating_production_${todayIso()}.csv`;
+  a.click();
+  URL.revokeObjectURL(url);
+}
+
+/* ===================== MANAGE TAB ===================== */
+
+function renderManage(){
+  renderManageMaterials();
+  renderManageEmployees();
+}
+
+function renderManageMaterials(){
+  const wrap = document.getElementById("manage-materials-wrap");
+  if(materials.length === 0){
+    wrap.innerHTML = '<div class="empty-state">No materials yet.</div>';
+  }else{
+    let html = '<table><thead><tr><th>Material</th><th>Description</th><th>Actions</th></tr></thead><tbody>';
+    [...materials].sort((a,b)=>a.description.localeCompare(b.description) || a.name.localeCompare(b.name)).forEach(m=>{
+      html += `<tr>
+        <td>${escapeHtml(m.name)}</td>
+        <td><span class="pill">${escapeHtml(m.description)}</span></td>
+        <td><button class="btn danger small" onclick="deleteMaterial('${encodeURIComponent(m.name)}')">Delete</button></td>
+      </tr>`;
+    });
+    html += '</tbody></table>';
+    wrap.innerHTML = html;
+  }
+  const datalist = document.getElementById("existing-descriptions");
+  datalist.innerHTML = "";
+  descriptions.filter(d=>d!==MISC).forEach(d=>{
+    const opt = document.createElement("option");
+    opt.value = d;
+    datalist.appendChild(opt);
+  });
+}
+
+function renderManageEmployees(){
+  const wrap = document.getElementById("manage-employees-wrap");
+  const sorted = [...employees].sort();
+  let html = '<table><thead><tr><th>Employee</th><th>Entries</th><th>Actions</th></tr></thead><tbody>';
+  sorted.forEach(emp=>{
+    const count = entries.filter(e=>e.employees.includes(emp)).length;
+    const others = sorted.filter(o=>o!==emp);
+    const options = others.map(o=>`<option value="${escapeHtml(o)}">${escapeHtml(o)}</option>`).join("");
+    html += `<tr>
+      <td>${escapeHtml(emp)}</td>
+      <td>${count}</td>
+      <td>
+        <div class="row-actions">
+          <select id="merge-target-${encodeURIComponent(emp)}" style="width:auto; min-width:110px;">${options}</select>
+          <button class="btn ghost small" onclick="mergeEmployee('${encodeURIComponent(emp)}')" title="Combine this employee's entries into the selected one">Merge Into</button>
+          <button class="btn danger small" onclick="deleteEmployee('${encodeURIComponent(emp)}')">Delete</button>
+        </div>
+      </td>
+    </tr>`;
+  });
+  html += '</tbody></table>';
+  wrap.innerHTML = html;
+}
+
+function mergeEmployee(encodedName){
+  const source = decodeURIComponent(encodedName);
+  const select = document.getElementById(`merge-target-${encodedName}`);
+  if(!select || !select.value){ showToast("No other employee to merge into."); return; }
+  const target = select.value;
+  if(target === source) return;
+
+  const affected = entries.filter(e=>e.employees.includes(source)).length;
+  if(!confirm(`Merge "${source}" into "${target}"? This will update ${affected} logged entr${affected===1?'y':'ies'} and remove "${source}" from the employee list. This cannot be undone.`)) return;
+
+  entries.forEach(e=>{
+    if(e.employees.includes(source)){
+      const updated = e.employees.map(n => n === source ? target : n);
+      // dedupe in case both source and target were already on the same entry
+      e.employees = [...new Set(updated)];
+    }
+  });
+  employees = employees.filter(e=>e !== source);
+
+  saveEntries();
+  saveEmployees();
+  renderManageEmployees();
+  renderRecentEntries();
+  refreshFormOptions();
+  showToast(`Merged "${source}" into "${target}" (${affected} entr${affected===1?'y':'ies'} updated).`);
+}
+
+function addMaterial(){
+  const nameInput = document.getElementById("m-new-material");
+  const descInput = document.getElementById("m-new-material-desc");
+  const name = nameInput.value.trim().toUpperCase();
+  const desc = descInput.value.trim().toUpperCase();
+  if(!name){ showToast("Enter a material name."); return; }
+  if(!desc){ showToast("Enter a description for this material."); return; }
+  if(desc === MISC){ showToast("MISC is reserved for custom entries — pick a different description."); return; }
+  if(materials.some(m=>m.name.toUpperCase() === name)){ showToast("That material already exists."); return; }
+
+  // auto-create the description if it doesn't exist yet
+  const existingDesc = descriptions.find(d=>d.toUpperCase() === desc);
+  const finalDesc = existingDesc || desc;
+  if(!existingDesc){
+    descriptions.push(finalDesc);
+    saveDescriptions();
+  }
+
+  materials.push({name, description: finalDesc});
+  saveMaterials();
+  nameInput.value = "";
+  descInput.value = "";
+  renderManageMaterials();
+  refreshFormOptions();
+  showToast(existingDesc ? "Material added." : `Material added, new description "${finalDesc}" created.`);
+}
+
+function deleteMaterial(encodedName){
+  const name = decodeURIComponent(encodedName);
+  if(!confirm(`Delete material "${name}"? Existing logged entries keep their data.`)) return;
+  materials = materials.filter(m=>m.name !== name);
+  saveMaterials();
+  renderManageMaterials();
+  refreshFormOptions();
+  showToast("Material deleted.");
+}
+
+
+
+
+function addEmployee(){
+  const input = document.getElementById("m-new-employee");
+  const name = input.value.trim().toUpperCase();
+  if(!name){ showToast("Enter an employee name."); return; }
+  if(employees.some(e=>e.toUpperCase() === name)){ showToast("That employee already exists."); return; }
+  employees.push(name);
+  saveEmployees();
+  input.value = "";
+  renderManageEmployees();
+  refreshFormOptions();
+  showToast("Employee added.");
+}
+
+function deleteEmployee(encodedName){
+  const name = decodeURIComponent(encodedName);
+  if(!confirm(`Remove "${name}" from the employee list? Past entries keep this name.`)) return;
+  employees = employees.filter(e=>e !== name);
+  saveEmployees();
+  renderManageEmployees();
+  refreshFormOptions();
+  showToast("Employee removed.");
+}
+
+function refreshFormOptions(){
+  populateSelect(document.getElementById("f-emp1"), employees, false);
+  populateSelect(document.getElementById("f-emp2"), employees, true, "— None —");
+  buildMaterialSelectOptions(document.getElementById("f-material"));
+  onMaterialChange();
+}
+
+/* ===================== TOAST ===================== */
+
+let toastTimer = null;
+function showToast(msg){
+  const el = document.getElementById("toast");
+  el.textContent = msg;
+  el.classList.add("show");
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(()=>el.classList.remove("show"), 2600);
+}
+
+/* ===================== BOOT ===================== */
+
+initTheme();
+loadAll();
+initForm();
+renderRecentEntries();
+</script>
+
+</body>
+</html>
