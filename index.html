@@ -174,6 +174,13 @@
   .lock-card input{ margin:14px 0 10px; text-align:center; }
   #lock-error{ color:var(--bad); font-size:0.85rem; margin-top:8px; display:none; }
   #sync-loading{ position:fixed; inset:0; background:var(--bg); display:none; align-items:center; justify-content:center; font-size:1rem; color:var(--ink-soft); z-index:900; flex-direction:column; gap:10px; }
+  #drilldown-modal{ position:fixed; inset:0; background:rgba(0,0,0,0.55); display:none; align-items:center; justify-content:center; z-index:960; padding:20px; }
+  #drilldown-modal.show{ display:flex; }
+  .drilldown-card{ background:var(--panel); border-radius:var(--radius); padding:22px; max-width:640px; width:100%; max-height:80vh; overflow-y:auto; box-shadow:0 8px 32px rgba(0,0,0,0.4); }
+  .drilldown-card h2{ margin:0; font-size:1.05rem; color:var(--steel-dark); }
+  :root[data-theme="dark"] .drilldown-card h2{ color:var(--ink); }
+  .drilldown-close{ background:transparent; border:none; font-size:1.4rem; cursor:pointer; color:var(--ink-soft); line-height:1; padding:0 2px; }
+  .drilldown-close:hover{ color:var(--bad); }
   @media print{
     header, nav.tabs, .no-print{ display:none !important; }
     body{ background:#fff !important; color:#000 !important; }
@@ -392,6 +399,16 @@
 </div>
 
 <div id="toast"></div>
+
+<div id="drilldown-modal" class="no-print" onclick="if(event.target===this) closeDrilldown()">
+  <div class="drilldown-card">
+    <div style="display:flex; justify-content:space-between; align-items:flex-start; gap:10px;">
+      <h2 id="drilldown-title">Detail</h2>
+      <button class="drilldown-close" onclick="closeDrilldown()" title="Close">&times;</button>
+    </div>
+    <div id="drilldown-body"></div>
+  </div>
+</div>
 
 <script>
 /* ===================== CONFIG / DEFAULTS ===================== */
@@ -1049,6 +1066,12 @@ function initTheme(){
 
 /* ===================== CHARTS ===================== */
 
+// Consistent label for a material bucket: real materials use their name,
+// MISC entries are bucketed by their custom description.
+function materialLabel(e){
+  return e.material === MISC ? `MISC: ${e.description}` : e.material;
+}
+
 const CHART_SWATCH = ["#c2650a","#33445c","#2f7d4f","#b23b3b","#7c5cbf","#1f8a9c","#a68a2e","#5c8a3b","#a13d7c","#3d5aa1","#c9862f","#5b7f97"];
 
 let employeeChartType = "bar";
@@ -1077,9 +1100,12 @@ function getChartPalette(forceLight){
 function destroyChart(c){ if(c) c.destroy(); }
 
 // Builds a Chart.js config for the same labels/values in whichever type is currently selected.
-function buildChartConfig(type, labels, values, palette, baseColor){
+// onClickHandler(label), if provided, fires when the user clicks a bar/slice/point, and a
+// pointer cursor is shown on hover so it's clear the chart is clickable.
+function buildChartConfig(type, labels, values, palette, baseColor, onClickHandler){
+  let cfg;
   if(type === "pie"){
-    return {
+    cfg = {
       type: "doughnut",
       data: { labels, datasets:[{ data: values, backgroundColor: labels.map((_,i)=>CHART_SWATCH[i % CHART_SWATCH.length]), borderColor: palette.panel, borderWidth:2 }] },
       options: {
@@ -1087,9 +1113,8 @@ function buildChartConfig(type, labels, values, palette, baseColor){
         plugins:{ legend:{ position:"right", labels:{ color:palette.text, boxWidth:12, font:{size:10.5}, padding:8 } } }
       }
     };
-  }
-  if(type === "line"){
-    return {
+  }else if(type === "line"){
+    cfg = {
       type: "line",
       data: { labels, datasets:[{ label:"Pieces", data: values, borderColor: baseColor, backgroundColor: baseColor+"33", fill:true, tension:0.3, pointRadius:3 }] },
       options: {
@@ -1101,20 +1126,32 @@ function buildChartConfig(type, labels, values, palette, baseColor){
         }
       }
     };
-  }
-  // default: vertical bar
-  return {
-    type: "bar",
-    data: { labels, datasets:[{ label:"Pieces", data: values, backgroundColor: baseColor, borderRadius:4, maxBarThickness:34 }] },
-    options: {
-      responsive:true, maintainAspectRatio:false,
-      plugins:{ legend:{display:false} },
-      scales:{
-        x:{ ticks:{color:palette.text, maxRotation:60, autoSkip:true, font:{size:10.5}}, grid:{display:false} },
-        y:{ ticks:{color:palette.text}, grid:{color:palette.grid}, beginAtZero:true }
+  }else{
+    // default: vertical bar
+    cfg = {
+      type: "bar",
+      data: { labels, datasets:[{ label:"Pieces", data: values, backgroundColor: baseColor, borderRadius:4, maxBarThickness:34 }] },
+      options: {
+        responsive:true, maintainAspectRatio:false,
+        plugins:{ legend:{display:false} },
+        scales:{
+          x:{ ticks:{color:palette.text, maxRotation:60, autoSkip:true, font:{size:10.5}}, grid:{display:false} },
+          y:{ ticks:{color:palette.text}, grid:{color:palette.grid}, beginAtZero:true }
+        }
       }
-    }
-  };
+    };
+  }
+  if(onClickHandler){
+    cfg.options.onClick = function(evt, elements){
+      if(elements && elements.length){
+        onClickHandler(labels[elements[0].index]);
+      }
+    };
+    cfg.options.onHover = function(evt, elements){
+      evt.native.target.style.cursor = elements.length ? "pointer" : "default";
+    };
+  }
+  return cfg;
 }
 
 function renderCharts(empRows, matRows, filtered, palette){
@@ -1130,12 +1167,12 @@ function renderCharts(empRows, matRows, filtered, palette){
 
   destroyChart(chartEmployee);
   const empCtx = document.getElementById("chart-employee").getContext("2d");
-  chartEmployee = new Chart(empCtx, buildChartConfig(employeeChartType, empRows.map(r=>r[0]), empRows.map(r=>r[1]), palette, palette.bar));
+  chartEmployee = new Chart(empCtx, buildChartConfig(employeeChartType, empRows.map(r=>r[0]), empRows.map(r=>r[1]), palette, palette.bar, label=>openEmployeeDrilldown(label, filtered)));
 
   destroyChart(chartMaterial);
   const topMat = matRows.slice(0, 15);
   const matCtx = document.getElementById("chart-material").getContext("2d");
-  chartMaterial = new Chart(matCtx, buildChartConfig(materialChartType, topMat.map(r=>r[0]), topMat.map(r=>r[1]), palette, palette.bar2));
+  chartMaterial = new Chart(matCtx, buildChartConfig(materialChartType, topMat.map(r=>r[0]), topMat.map(r=>r[1]), palette, palette.bar2, label=>openMaterialDrilldown(label, filtered)));
 
   destroyChart(chartDaily);
   const dateMap = {};
@@ -1156,13 +1193,61 @@ function renderCharts(empRows, matRows, filtered, palette){
   });
 }
 
+/* ===================== CHART DRILL-DOWN MODAL ===================== */
+
+// Clicking a bar/slice on the Material chart shows who made it and when.
+function openMaterialDrilldown(label, filtered){
+  const matched = filtered.filter(e => materialLabel(e) === label);
+  const breakdown = aggregate(matched, e=>e.employees);
+  renderDrilldown(`Material: ${label}`, matched, "Employee", breakdown);
+}
+
+// Clicking a bar/slice on the Employee chart shows what they made and when.
+function openEmployeeDrilldown(label, filtered){
+  const matched = filtered.filter(e => e.employees.includes(label));
+  const breakdown = aggregate(matched, e=>materialLabel(e));
+  renderDrilldown(`Employee: ${label}`, matched, "Material", breakdown);
+}
+
+function renderDrilldown(title, matched, breakdownHeader, breakdownRows){
+  const totalQty = matched.reduce((s,e)=>s+e.qty, 0);
+
+  let html = `<div class="muted" style="margin-bottom:10px;">${totalQty.toLocaleString()} pieces across ${matched.length} entr${matched.length===1?'y':'ies'} (current dashboard filters applied)</div>`;
+
+  html += `<table><thead><tr><th>${breakdownHeader}</th><th class="qty-col">Pieces</th><th class="qty-col">% of Total</th></tr></thead><tbody>`;
+  breakdownRows.forEach(([label,val])=>{
+    const pct = totalQty ? ((val/totalQty)*100).toFixed(1) : "0.0";
+    html += `<tr><td>${escapeHtml(label)}</td><td class="qty-col">${val.toLocaleString()}</td><td class="qty-col">${pct}%</td></tr>`;
+  });
+  html += `</tbody></table>`;
+
+  html += `<h3 style="margin:18px 0 8px; font-size:0.78rem; color:var(--ink-soft); text-transform:uppercase; letter-spacing:0.4px;">Entry Detail</h3>`;
+  const sorted = [...matched].sort((a,b)=> (b.date+b.id).localeCompare(a.date+a.id));
+  html += `<table><thead><tr><th>Date</th><th>Employee(s)</th><th>Material</th><th class="qty-col">Qty</th></tr></thead><tbody>`;
+  sorted.forEach(e=>{
+    html += `<tr><td>${formatDateDisplay(e.date)}</td><td>${e.employees.join(" &amp; ")}</td><td>${escapeHtml(materialLabel(e))}</td><td class="qty-col">${e.qty}</td></tr>`;
+  });
+  html += `</tbody></table>`;
+
+  document.getElementById("drilldown-title").textContent = title;
+  document.getElementById("drilldown-body").innerHTML = html;
+  document.getElementById("drilldown-modal").classList.add("show");
+}
+
+function closeDrilldown(){
+  document.getElementById("drilldown-modal").classList.remove("show");
+}
+document.addEventListener("keydown", function(e){
+  if(e.key === "Escape") closeDrilldown();
+});
+
 // Charts are canvas pixels, so a CSS theme switch alone won't recolor them — force a
 // light-palette redraw just before printing, then restore the on-screen theme after.
 window.addEventListener("beforeprint", function(){
   if(document.getElementById("panel-dashboard").classList.contains("active")){
     const filtered = getFilteredEntries();
     const empRows = aggregate(filtered, e=>e.employees);
-    const matRows = aggregate(filtered, e=> e.material===MISC ? `MISC: ${e.description}` : e.material);
+    const matRows = aggregate(filtered, e=>materialLabel(e));
     renderCharts(empRows, matRows, filtered, getChartPalette(true));
   }
 });
@@ -1264,7 +1349,7 @@ function renderDashboard(){
   renderSummaryCards(filtered);
 
   const empRows = aggregate(filtered, e=>e.employees);
-  const matRows = aggregate(filtered, e=> e.material===MISC ? `MISC: ${e.description}` : e.material);
+  const matRows = aggregate(filtered, e=>materialLabel(e));
 
   renderTable("totals-employee", empRows, "Employee", "Pieces");
   renderTable("totals-material", matRows, "Material", "Pieces");
