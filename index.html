@@ -5,6 +5,9 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>AII Crating Production Tracker</title>
 <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.4/dist/chart.umd.min.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
 <style>
   :root{
     --bg: #f2f0ec;
@@ -163,6 +166,14 @@
   .muted{ color: var(--ink-soft); font-size:0.8rem; }
   .chart-wrap{ position:relative; height:230px; margin-bottom:16px; }
   .chart-wrap.tall{ height:280px; }
+  #app-shell{ display:none; }
+  #lock-screen{ position:fixed; inset:0; background:var(--steel-dark); display:flex; align-items:center; justify-content:center; z-index:1000; }
+  .lock-card{ background:var(--panel); border-radius:var(--radius); padding:32px 28px; width:280px; text-align:center; box-shadow:0 4px 24px rgba(0,0,0,0.35); }
+  .lock-card .logo-badge{ margin:0 auto 14px; }
+  .lock-card h2{ margin:0 0 4px; font-size:1.1rem; color:var(--ink); }
+  .lock-card input{ margin:14px 0 10px; text-align:center; }
+  #lock-error{ color:var(--bad); font-size:0.85rem; margin-top:8px; display:none; }
+  #sync-loading{ position:fixed; inset:0; background:var(--bg); display:none; align-items:center; justify-content:center; font-size:1rem; color:var(--ink-soft); z-index:900; flex-direction:column; gap:10px; }
   @media print{
     header, nav.tabs, .no-print{ display:none !important; }
     body{ background:#fff !important; color:#000 !important; }
@@ -181,6 +192,23 @@
 </head>
 <body>
 
+<div id="lock-screen">
+  <div class="lock-card">
+    <div class="logo-badge">📦</div>
+    <h2>AII Crating Tracker</h2>
+    <p class="muted">Enter passcode to continue</p>
+    <input type="password" id="lock-passcode" placeholder="Passcode" onkeydown="if(event.key==='Enter') checkPasscode()">
+    <button class="btn primary" onclick="checkPasscode()">Unlock</button>
+    <div id="lock-error">Incorrect passcode.</div>
+  </div>
+</div>
+
+<div id="sync-loading">
+  <div class="logo-badge">📦</div>
+  <div>Loading data…</div>
+</div>
+
+<div id="app-shell">
 <header>
   <div class="header-left">
     <div class="logo-badge">📦</div>
@@ -329,6 +357,13 @@
   <section id="panel-manage" class="panel">
 
     <div class="card">
+      <h2>Import From This Browser</h2>
+      <p class="muted">One-time step: pulls in whatever was saved locally on this device before the cloud database was set up, and uploads it here. New entries are added without duplicating anything already in the cloud. Safe to run more than once.</p>
+      <button class="btn primary" onclick="importLegacyLocalData()">Import Local Data to Cloud</button>
+      <div id="legacy-import-summary" class="import-summary"></div>
+    </div>
+
+    <div class="card">
       <h2>Materials</h2>
       <p class="muted">Every material is tied to one description. Picking that material on the Entry tab auto-fills its description.</p>
       <div id="manage-materials-wrap"></div>
@@ -354,6 +389,7 @@
   </section>
 
 </main>
+</div>
 
 <div id="toast"></div>
 
@@ -396,10 +432,12 @@ const DEFAULT_EMPLOYEES = [
   "JENDY","JOSE","JOSE LUIS","JUAN","NICOLAS","PABLO","VALENTIN"
 ];
 
-const ENTRIES_KEY = "aii_crating_production_log";
-const MATERIALS_KEY = "aii_crating_materials_v2";
-const DESCRIPTIONS_KEY = "aii_crating_descriptions_v2";
-const EMPLOYEES_KEY = "aii_crating_employees_v2";
+// These are the OLD localStorage keys from before the cloud database existed.
+// They're only read once, by importLegacyLocalData(), to migrate a browser's saved data up to Firestore.
+const LEGACY_ENTRIES_KEY = "aii_crating_production_log";
+const LEGACY_MATERIALS_KEY = "aii_crating_materials_v2";
+const LEGACY_DESCRIPTIONS_KEY = "aii_crating_descriptions_v2";
+const LEGACY_EMPLOYEES_KEY = "aii_crating_employees_v2";
 
 // Known legacy typo/alias fixes seen in old Notion exports (used only during CSV import)
 const EMPLOYEE_ALIASES = {
@@ -427,32 +465,182 @@ let editingId = null;
 let chartEmployee = null, chartMaterial = null, chartDaily = null;
 const THEME_KEY = "aii_crating_theme";
 
-/* ===================== STORAGE ===================== */
+/* ===================== FIREBASE / CLOUD STORAGE ===================== */
 
-function loadJson(key, fallback){
+const firebaseConfig = {
+  apiKey: "AIzaSyCZd9A7JI3IHyTeGuh8F4Z-UI3OQnuff3Q",
+  authDomain: "wood-crating-tracker.firebaseapp.com",
+  projectId: "wood-crating-tracker",
+  storageBucket: "wood-crating-tracker.firebasestorage.app",
+  messagingSenderId: "160842123966",
+  appId: "1:160842123966:web:87b920195b1e5442be6cef"
+};
+firebase.initializeApp(firebaseConfig);
+const auth = firebase.auth();
+const db = firebase.firestore();
+const APPDATA = db.collection("appdata");
+
+const APP_PASSCODE = "Crating2026";
+const UNLOCK_KEY = "aii_crating_unlocked";
+
+// Every device that loads the page and has this local flag skips straight past
+// the passcode screen. The flag itself grants no data access — Firestore only
+// allows reads/writes after an anonymous sign-in, which happens right after unlock.
+function checkPasscode(){
+  const val = document.getElementById("lock-passcode").value;
+  if(val === APP_PASSCODE){
+    try{ localStorage.setItem(UNLOCK_KEY, "1"); }catch(e){}
+    document.getElementById("lock-error").style.display = "none";
+    unlockApp();
+  }else{
+    document.getElementById("lock-error").style.display = "block";
+  }
+}
+
+function unlockApp(){
+  document.getElementById("lock-screen").style.display = "none";
+  document.getElementById("sync-loading").style.display = "flex";
+  auth.signInAnonymously().then(attachFirestoreListeners).catch(err=>{
+    console.error(err);
+    document.querySelector("#sync-loading div:last-child").textContent =
+      "Connection error — check your internet connection and reload.";
+  });
+}
+
+function initLockScreen(){
+  let unlocked = false;
+  try{ unlocked = localStorage.getItem(UNLOCK_KEY) === "1"; }catch(e){}
+  if(unlocked){
+    document.getElementById("lock-screen").style.display = "none";
+    document.getElementById("sync-loading").style.display = "flex";
+    auth.signInAnonymously().then(attachFirestoreListeners).catch(err=>{
+      console.error(err);
+      document.querySelector("#sync-loading div:last-child").textContent =
+        "Connection error — check your internet connection and reload.";
+    });
+  }else{
+    document.getElementById("lock-screen").style.display = "flex";
+  }
+}
+
+// Firestore listeners keep entries/materials/descriptions/employees live-synced
+// across every device viewing the app. firstLoadDone tracks the initial fetch of
+// each so we only reveal the app once all four have arrived at least once.
+const firstLoadDone = { entries:false, materials:false, descriptions:false, employees:false };
+
+function checkFirstLoadComplete(){
+  if(Object.values(firstLoadDone).every(Boolean)){
+    document.getElementById("sync-loading").style.display = "none";
+    document.getElementById("app-shell").style.display = "block";
+    initForm();
+    renderRecentEntries();
+  }
+}
+
+function attachFirestoreListeners(){
+  APPDATA.doc("entries").onSnapshot(doc=>{
+    if(doc.exists && doc.data().data){
+      entries = doc.data().data;
+    }else{
+      entries = [];
+      APPDATA.doc("entries").set({data: []});
+    }
+    firstLoadDone.entries = true;
+    checkFirstLoadComplete();
+    renderRecentEntries();
+    if(document.getElementById("panel-dashboard").classList.contains("active")) renderDashboard();
+  }, err=>{ console.error(err); showToast("Sync error loading entries."); });
+
+  APPDATA.doc("materials").onSnapshot(doc=>{
+    if(doc.exists && doc.data().data){
+      materials = doc.data().data;
+    }else{
+      materials = JSON.parse(JSON.stringify(DEFAULT_MATERIALS));
+      APPDATA.doc("materials").set({data: materials});
+    }
+    firstLoadDone.materials = true;
+    checkFirstLoadComplete();
+    refreshFormOptions();
+    if(document.getElementById("panel-manage").classList.contains("active")) renderManage();
+  }, err=>{ console.error(err); showToast("Sync error loading materials."); });
+
+  APPDATA.doc("descriptions").onSnapshot(doc=>{
+    if(doc.exists && doc.data().data){
+      descriptions = doc.data().data;
+    }else{
+      descriptions = [...DEFAULT_DESCRIPTIONS];
+      APPDATA.doc("descriptions").set({data: descriptions});
+    }
+    firstLoadDone.descriptions = true;
+    checkFirstLoadComplete();
+  }, err=>{ console.error(err); showToast("Sync error loading descriptions."); });
+
+  APPDATA.doc("employees").onSnapshot(doc=>{
+    if(doc.exists && doc.data().data){
+      employees = doc.data().data;
+    }else{
+      employees = [...DEFAULT_EMPLOYEES];
+      APPDATA.doc("employees").set({data: employees});
+    }
+    firstLoadDone.employees = true;
+    checkFirstLoadComplete();
+    refreshFormOptions();
+    if(document.getElementById("panel-manage").classList.contains("active")) renderManage();
+  }, err=>{ console.error(err); showToast("Sync error loading employees."); });
+}
+
+function saveEntries(){
+  APPDATA.doc("entries").set({data: entries}).catch(err=>{ console.error(err); showToast("Failed to sync — check your connection."); });
+}
+function saveMaterials(){
+  APPDATA.doc("materials").set({data: materials}).catch(err=>{ console.error(err); showToast("Failed to sync — check your connection."); });
+}
+function saveDescriptions(){
+  APPDATA.doc("descriptions").set({data: descriptions}).catch(err=>{ console.error(err); showToast("Failed to sync — check your connection."); });
+}
+function saveEmployees(){
+  APPDATA.doc("employees").set({data: employees}).catch(err=>{ console.error(err); showToast("Failed to sync — check your connection."); });
+}
+
+// One-time migration: pulls whatever this specific browser had saved locally
+// (from before the cloud database existed) and uploads it to Firestore.
+function importLegacyLocalData(){
+  let localEntries = null, localMaterials = null, localDescriptions = null, localEmployees = null;
   try{
-    const raw = localStorage.getItem(key);
-    return raw ? JSON.parse(raw) : fallback;
-  }catch(e){ return fallback; }
-}
-function saveJson(key, val){
-  try{ localStorage.setItem(key, JSON.stringify(val)); }
-  catch(e){ showToast("Storage error — changes may not be saved."); }
-}
+    localEntries = JSON.parse(localStorage.getItem(LEGACY_ENTRIES_KEY) || "null");
+    localMaterials = JSON.parse(localStorage.getItem(LEGACY_MATERIALS_KEY) || "null");
+    localDescriptions = JSON.parse(localStorage.getItem(LEGACY_DESCRIPTIONS_KEY) || "null");
+    localEmployees = JSON.parse(localStorage.getItem(LEGACY_EMPLOYEES_KEY) || "null");
+  }catch(e){
+    showToast("Couldn't read local data on this device.");
+    return;
+  }
 
-function loadAll(){
-  entries = loadJson(ENTRIES_KEY, []);
-  materials = loadJson(MATERIALS_KEY, null) || JSON.parse(JSON.stringify(DEFAULT_MATERIALS));
-  descriptions = loadJson(DESCRIPTIONS_KEY, null) || [...DEFAULT_DESCRIPTIONS];
-  employees = loadJson(EMPLOYEES_KEY, null) || [...DEFAULT_EMPLOYEES];
-  saveJson(MATERIALS_KEY, materials);
-  saveJson(DESCRIPTIONS_KEY, descriptions);
-  saveJson(EMPLOYEES_KEY, employees);
+  const hasAnything = (localEntries && localEntries.length) || localMaterials || localDescriptions || localEmployees;
+  if(!hasAnything){
+    document.getElementById("legacy-import-summary").innerHTML = '<span class="warn">No local data found on this browser to import.</span>';
+    return;
+  }
+
+  const existingIds = new Set(entries.map(e=>e.id));
+  const newEntries = (localEntries || []).filter(e => !existingIds.has(e.id));
+
+  const confirmMsg = `Found on this device: ${localEntries ? localEntries.length : 0} entries (${newEntries.length} new), `
+    + `${localMaterials ? localMaterials.length : 0} materials, ${localDescriptions ? localDescriptions.length : 0} descriptions, `
+    + `${localEmployees ? localEmployees.length : 0} employees.\n\n`
+    + `New entries will be added to the cloud. This device's Materials, Descriptions, and Employees lists will REPLACE what's currently in the cloud. Continue?`;
+  if(!confirm(confirmMsg)) return;
+
+  entries = entries.concat(newEntries);
+  saveEntries();
+  if(localMaterials){ materials = localMaterials; saveMaterials(); }
+  if(localDescriptions){ descriptions = localDescriptions; saveDescriptions(); }
+  if(localEmployees){ employees = localEmployees; saveEmployees(); }
+
+  document.getElementById("legacy-import-summary").innerHTML =
+    `<strong>Imported ${newEntries.length} new entr${newEntries.length===1?'y':'ies'}</strong> and updated the catalog lists from this browser.`;
+  showToast("Local data imported to cloud.");
 }
-function saveEntries(){ saveJson(ENTRIES_KEY, entries); }
-function saveMaterials(){ saveJson(MATERIALS_KEY, materials); }
-function saveDescriptions(){ saveJson(DESCRIPTIONS_KEY, descriptions); }
-function saveEmployees(){ saveJson(EMPLOYEES_KEY, employees); }
 
 /* ===================== LOOKUP HELPERS ===================== */
 
@@ -1322,9 +1510,7 @@ function showToast(msg){
 /* ===================== BOOT ===================== */
 
 initTheme();
-loadAll();
-initForm();
-renderRecentEntries();
+initLockScreen();
 </script>
 
 </body>
