@@ -396,11 +396,11 @@
       <div class="grid">
         <div class="field">
           <label for="wo-item-code">Item Code (Material)</label>
-          <select id="wo-item-code" onchange="updateWorkOrderComponentsPreview()"></select>
+          <select id="wo-item-code" onchange="onWorkOrderItemCodeChange()"></select>
         </div>
         <div class="field">
           <label for="wo-description">Description</label>
-          <input type="text" id="wo-description" placeholder="Brief description of this item">
+          <input type="text" id="wo-description" readonly placeholder="Auto-filled from material">
         </div>
         <div class="field">
           <label for="wo-qty">Quantity</label>
@@ -1640,6 +1640,7 @@ function refreshWorkOrderFormOptions(){
   populateSelect(itemSel, names, false);
   if(names.includes(prevItem)) itemSel.value = prevItem;
 
+  updateWorkOrderDescription();
   updateWorkOrderComponentsPreview();
 }
 
@@ -1648,6 +1649,18 @@ function initWorkOrderForm(){
   const today = todayIso();
   document.getElementById("wo-ticket-date").value = today;
   document.getElementById("wo-start-date").value = today;
+  updateWorkOrderDescription();
+  updateWorkOrderComponentsPreview();
+}
+
+// Description is tied to the material, same as the Entry tab — no retyping it each time.
+function updateWorkOrderDescription(){
+  const itemCode = document.getElementById("wo-item-code").value;
+  document.getElementById("wo-description").value = descriptionForMaterial(itemCode) || "";
+}
+
+function onWorkOrderItemCodeChange(){
+  updateWorkOrderDescription();
   updateWorkOrderComponentsPreview();
 }
 
@@ -1684,11 +1697,11 @@ function updateWorkOrderComponentsPreview(){
 }
 
 function resetWorkOrderForm(){
-  document.getElementById("wo-description").value = "";
   document.getElementById("wo-qty").value = "";
   const today = todayIso();
   document.getElementById("wo-ticket-date").value = today;
   document.getElementById("wo-start-date").value = today;
+  updateWorkOrderDescription();
   updateWorkOrderComponentsPreview();
 }
 
