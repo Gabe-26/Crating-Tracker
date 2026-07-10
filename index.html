@@ -1048,6 +1048,14 @@ function escapeHtml(str){
   return div.innerHTML;
 }
 
+// encodeURIComponent leaves apostrophes (') un-escaped, which breaks names like
+// "6' NEW" when dropped into a single-quoted inline onclick/onchange attribute —
+// the stray ' ends the JS string early and silently breaks the handler. This closes
+// that gap; decodeURIComponent already handles %27 back to ' with no changes needed.
+function attrSafe(str){
+  return encodeURIComponent(str).replace(/'/g, "%27");
+}
+
 /* ===================== CSV IMPORT ===================== */
 
 function parseCsv(text){
@@ -1879,8 +1887,8 @@ function renderManageMaterials(){
       html += `<tr>
         <td>${escapeHtml(m.name)}</td>
         <td><span class="pill">${escapeHtml(m.description)}</span></td>
-        <td><input type="checkbox" ${m.requiresWorkOrder ? "checked" : ""} onchange="toggleWorkOrderFlag('${encodeURIComponent(m.name)}', this.checked)"></td>
-        <td><button class="btn danger small" onclick="deleteMaterial('${encodeURIComponent(m.name)}')">Delete</button></td>
+        <td><input type="checkbox" ${m.requiresWorkOrder ? "checked" : ""} onchange="toggleWorkOrderFlag('${attrSafe(m.name)}', this.checked)"></td>
+        <td><button class="btn danger small" onclick="deleteMaterial('${attrSafe(m.name)}')">Delete</button></td>
       </tr>`;
     });
     html += '</tbody></table>';
@@ -1919,9 +1927,9 @@ function renderManageEmployees(){
       <td>${count}</td>
       <td>
         <div class="row-actions">
-          <select id="merge-target-${encodeURIComponent(emp)}" style="width:auto; min-width:110px;">${options}</select>
-          <button class="btn ghost small" onclick="mergeEmployee('${encodeURIComponent(emp)}')" title="Combine this employee's entries into the selected one">Merge Into</button>
-          <button class="btn danger small" onclick="deleteEmployee('${encodeURIComponent(emp)}')">Delete</button>
+          <select id="merge-target-${attrSafe(emp)}" style="width:auto; min-width:110px;">${options}</select>
+          <button class="btn ghost small" onclick="mergeEmployee('${attrSafe(emp)}')" title="Combine this employee's entries into the selected one">Merge Into</button>
+          <button class="btn danger small" onclick="deleteEmployee('${attrSafe(emp)}')">Delete</button>
         </div>
       </td>
     </tr>`;
@@ -1994,7 +2002,7 @@ function renderRecipeEditor(){
       <td>${escapeHtml(c.itemDescription)}</td>
       <td>${escapeHtml(c.uom)}</td>
       <td class="qty-col">${c.qtyPerUnit}</td>
-      <td><button class="btn danger small" onclick="deleteRecipeComponent('${encodeURIComponent(material)}', ${i})">Delete</button></td>
+      <td><button class="btn danger small" onclick="deleteRecipeComponent('${attrSafe(material)}', ${i})">Delete</button></td>
     </tr>`;
   });
   html += '</tbody></table>';
