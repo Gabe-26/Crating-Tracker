@@ -503,6 +503,10 @@
     </div>
     <div class="grid" style="margin-top:14px;">
       <div class="field">
+        <label for="co-qty">Quantity Produced</label>
+        <input type="number" id="co-qty" min="1" step="1">
+      </div>
+      <div class="field">
         <label for="co-emp1">Employee</label>
         <select id="co-emp1"></select>
       </div>
@@ -1794,6 +1798,7 @@ function closeWorkOrder(id){
   if(!wo) return;
   closeoutTargetId = id;
   document.getElementById("closeout-title").textContent = `Close Out Work Order #${wo.ticketNo}`;
+  document.getElementById("co-qty").value = wo.qty;
   populateSelect(document.getElementById("co-emp1"), employees, false);
   populateSelect(document.getElementById("co-emp2"), employees, true, "— None —");
   document.getElementById("co-due-date").value = wo.dueDate || todayIso();
@@ -1809,10 +1814,12 @@ function confirmCloseWorkOrder(){
   const wo = workOrders.find(w=>w.id===closeoutTargetId);
   if(!wo) return;
 
+  const closingQty = parseInt(document.getElementById("co-qty").value, 10);
   const emp1 = document.getElementById("co-emp1").value;
   const emp2 = document.getElementById("co-emp2").value;
   const dueDate = document.getElementById("co-due-date").value;
 
+  if(!closingQty || closingQty <= 0){ showToast("Please enter a valid quantity produced."); return; }
   if(!emp1){ showToast("Please pick an employee."); return; }
 
   const emps = emp2 && emp2 !== emp1 ? [emp1, emp2] : [emp1];
@@ -1824,12 +1831,13 @@ function confirmCloseWorkOrder(){
     employees: emps,
     material: wo.itemCode,
     description: descriptionForMaterial(wo.itemCode) || wo.description || "",
-    qty: wo.qty
+    qty: closingQty
   };
   entries.push(entry);
   saveEntries();
 
   wo.status = "closed";
+  wo.qty = closingQty;
   wo.closeDate = closeDate;
   wo.closedEntryId = entry.id;
   wo.employees = emps;
