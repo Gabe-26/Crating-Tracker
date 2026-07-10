@@ -181,6 +181,19 @@
   :root[data-theme="dark"] .drilldown-card h2{ color:var(--ink); }
   .drilldown-close{ background:transparent; border:none; font-size:1.4rem; cursor:pointer; color:var(--ink-soft); line-height:1; padding:0 2px; }
   .drilldown-close:hover{ color:var(--bad); }
+  .ticket-print-only{ display:none; }
+  .ticket-sheet{ font-family: Arial, Helvetica, sans-serif; color:#000; }
+  .ticket-sheet .ticket-head-row{ display:flex; justify-content:space-between; font-size:0.78rem; margin-bottom:6px; }
+  .ticket-sheet h1{ text-align:center; font-size:1.4rem; margin:6px 0 18px; }
+  .ticket-sheet .ticket-meta{ display:flex; justify-content:space-between; font-size:0.85rem; margin-bottom:10px; }
+  .ticket-sheet .ticket-meta div{ line-height:1.7; }
+  .ticket-sheet .ticket-meta b{ color:#1a3a6b; }
+  .ticket-sheet h2.ticket-section-title{ text-align:center; font-size:1.5rem; margin:26px 0 14px; }
+  .ticket-sheet table{ width:100%; border-collapse:collapse; font-size:0.85rem; }
+  .ticket-sheet th, .ticket-sheet td{ text-align:left; padding:6px 8px; border-bottom:1px solid #999; }
+  .ticket-sheet th{ text-transform:none; font-size:0.8rem; }
+  .ticket-sheet .qty-col{ text-align:right; }
+  .ticket-sheet .ticket-print-footer{ text-align:right; font-size:0.78rem; font-weight:600; margin-top:20px; }
   @media print{
     header, nav.tabs, .no-print{ display:none !important; }
     body{ background:#fff !important; color:#000 !important; }
@@ -193,7 +206,14 @@
     }
     .card{ border:none; box-shadow:none; padding:0; margin-bottom:20px; break-inside: avoid; }
     main{ padding:0; }
-    #panel-entry, #panel-manage{ display:none !important; }
+    #panel-entry, #panel-manage, #panel-workorders{ display:none !important; }
+
+    body.printing-ticket #app-shell,
+    body.printing-ticket #lock-screen,
+    body.printing-ticket #sync-loading,
+    body.printing-ticket #drilldown-modal,
+    body.printing-ticket #toast{ display:none !important; }
+    body.printing-ticket .ticket-print-only{ display:block !important; }
   }
 </style>
 </head>
@@ -227,6 +247,7 @@
   <nav class="tabs no-print">
     <button id="tab-entry-btn" class="active" onclick="switchTab('entry')">Entry</button>
     <button id="tab-dashboard-btn" onclick="switchTab('dashboard')">Dashboard</button>
+    <button id="tab-workorders-btn" onclick="switchTab('workorders')">Work Orders</button>
     <button id="tab-manage-btn" onclick="switchTab('manage')">Manage</button>
     <button id="theme-toggle-btn" onclick="toggleTheme()" title="Toggle dark mode">🌙</button>
   </nav>
@@ -236,6 +257,10 @@
 
   <!-- ENTRY PANEL -->
   <section id="panel-entry" class="panel active">
+
+    <div class="note-banner" id="wo-entry-note" style="display:none;">
+      Some materials are flagged as requiring a Work Order instead of a simple entry, so they don't appear in the dropdown below. Use the <strong>Work Orders</strong> tab to log those.
+    </div>
 
     <div class="card">
       <h2>Log Production</h2>
@@ -360,6 +385,67 @@
 
   </section>
 
+  <!-- WORK ORDERS PANEL -->
+  <section id="panel-workorders" class="panel">
+
+    <div class="card">
+      <h2>Create Work Order</h2>
+      <div class="grid">
+        <div class="field">
+          <label for="wo-item-code">Item Code (Material)</label>
+          <select id="wo-item-code" onchange="updateWorkOrderComponentsPreview()"></select>
+        </div>
+        <div class="field">
+          <label for="wo-description">Description</label>
+          <input type="text" id="wo-description" placeholder="Brief description of this item">
+        </div>
+        <div class="field">
+          <label for="wo-qty">Quantity</label>
+          <input type="number" id="wo-qty" min="1" step="1" placeholder="e.g. 10" oninput="updateWorkOrderComponentsPreview()">
+        </div>
+        <div class="field">
+          <label for="wo-emp1">Employee</label>
+          <select id="wo-emp1"></select>
+        </div>
+        <div class="field">
+          <label for="wo-emp2">2nd Employee (optional)</label>
+          <select id="wo-emp2"></select>
+        </div>
+        <div class="field">
+          <label for="wo-ticket-date">Work Ticket Date</label>
+          <input type="date" id="wo-ticket-date">
+        </div>
+        <div class="field">
+          <label for="wo-start-date">Start Date</label>
+          <input type="date" id="wo-start-date">
+        </div>
+        <div class="field">
+          <label for="wo-due-date">Due Date</label>
+          <input type="date" id="wo-due-date">
+        </div>
+      </div>
+
+      <h2 style="margin-top:20px; font-size:0.95rem;">Components</h2>
+      <div id="wo-components-preview"></div>
+
+      <div class="actions">
+        <button class="btn primary" onclick="createWorkOrder()">Create Work Order</button>
+        <button class="btn ghost" onclick="resetWorkOrderForm()">Clear</button>
+      </div>
+    </div>
+
+    <div class="card">
+      <h2>Open Work Orders</h2>
+      <div id="wo-open-wrap"></div>
+    </div>
+
+    <div class="card">
+      <h2>Closed Work Orders</h2>
+      <div id="wo-closed-wrap"></div>
+    </div>
+
+  </section>
+
   <!-- MANAGE PANEL -->
   <section id="panel-manage" class="panel">
 
@@ -372,7 +458,7 @@
 
     <div class="card">
       <h2>Materials</h2>
-      <p class="muted">Every material is tied to one description. Picking that material on the Entry tab auto-fills its description.</p>
+      <p class="muted">Every material is tied to one description. Picking that material on the Entry tab auto-fills its description. Check "Work Order?" for materials that should be logged via the Work Orders tab instead of a simple entry.</p>
       <div id="manage-materials-wrap"></div>
       <div class="add-row">
         <input type="text" id="m-new-material" placeholder="New material name (e.g. 2 X 4 X 30&quot; DADO)">
@@ -384,6 +470,23 @@
     </div>
 
     <div class="card">
+      <h2>Work Order Recipes</h2>
+      <p class="muted">For each material flagged "Work Order?" above, define the fixed list of components consumed per single unit produced. Quantities auto-scale on the ticket based on how many units are being made.</p>
+      <div class="field" style="max-width:320px;">
+        <label for="recipe-material-select">Material</label>
+        <select id="recipe-material-select" onchange="renderRecipeEditor()"></select>
+      </div>
+      <div id="recipe-editor-wrap" style="margin-top:12px;"></div>
+      <div class="add-row">
+        <input type="text" id="r-new-item-code" placeholder="Item Code (e.g. ADSAD)">
+        <input type="text" id="r-new-item-desc" placeholder="Item Description">
+        <input type="text" id="r-new-uom" placeholder="UOM (e.g. EA, FT)">
+        <input type="number" id="r-new-qty" placeholder="Qty per unit" min="0" step="any">
+        <button class="btn primary small" onclick="addRecipeComponent()">Add Component</button>
+      </div>
+    </div>
+
+    <div class="card">
       <h2>Employees</h2>
       <p class="muted">Removing an employee only affects future entries. If two names are actually the same person (e.g. a typo variant), use Merge instead to combine their logged history.</p>
       <div id="manage-employees-wrap"></div>
@@ -392,6 +495,7 @@
         <button class="btn primary small" onclick="addEmployee()">Add</button>
       </div>
     </div>
+
 
   </section>
 
@@ -409,6 +513,8 @@
     <div id="drilldown-body"></div>
   </div>
 </div>
+
+<div id="ticket-print-area" class="ticket-print-only"></div>
 
 <script>
 /* ===================== CONFIG / DEFAULTS ===================== */
@@ -474,9 +580,11 @@ const DESCRIPTION_ALIASES = {
 /* ===================== STATE ===================== */
 
 let entries = [];
-let materials = [];      // [{name, description}]
+let materials = [];      // [{name, description, requiresWorkOrder}]
 let descriptions = [];   // [string]
 let employees = [];      // [string]
+let recipes = {};        // { [materialName]: [{itemCode, itemDescription, uom, qtyPerUnit}] }
+let workOrders = [];     // [{id, ticketNo, itemCode, description, qty, workTicketDate, startDate, dueDate, employees, components, status, createdAt, closeDate, closedEntryId}]
 let editingId = null;
 
 let chartEmployee = null, chartMaterial = null, chartDaily = null;
@@ -543,7 +651,7 @@ function initLockScreen(){
 // Firestore listeners keep entries/materials/descriptions/employees live-synced
 // across every device viewing the app. firstLoadDone tracks the initial fetch of
 // each so we only reveal the app once all four have arrived at least once.
-const firstLoadDone = { entries:false, materials:false, descriptions:false, employees:false };
+const firstLoadDone = { entries:false, materials:false, descriptions:false, employees:false, recipes:false, workorders:false };
 
 function checkFirstLoadComplete(){
   if(Object.values(firstLoadDone).every(Boolean)){
@@ -579,6 +687,7 @@ function attachFirestoreListeners(){
     checkFirstLoadComplete();
     refreshFormOptions();
     if(document.getElementById("panel-manage").classList.contains("active")) renderManage();
+    if(document.getElementById("panel-workorders").classList.contains("active")) refreshWorkOrderFormOptions();
   }, err=>{ console.error(err); showToast("Sync error loading materials."); });
 
   APPDATA.doc("descriptions").onSnapshot(doc=>{
@@ -603,7 +712,36 @@ function attachFirestoreListeners(){
     checkFirstLoadComplete();
     refreshFormOptions();
     if(document.getElementById("panel-manage").classList.contains("active")) renderManage();
+    if(document.getElementById("panel-workorders").classList.contains("active")) refreshWorkOrderFormOptions();
   }, err=>{ console.error(err); showToast("Sync error loading employees."); });
+
+  APPDATA.doc("recipes").onSnapshot(doc=>{
+    if(doc.exists && doc.data().data){
+      recipes = doc.data().data;
+    }else{
+      recipes = {};
+      APPDATA.doc("recipes").set({data: {}});
+    }
+    firstLoadDone.recipes = true;
+    checkFirstLoadComplete();
+    if(document.getElementById("panel-manage").classList.contains("active")) renderRecipeEditor();
+    if(document.getElementById("panel-workorders").classList.contains("active")) updateWorkOrderComponentsPreview();
+  }, err=>{ console.error(err); showToast("Sync error loading recipes."); });
+
+  APPDATA.doc("workorders").onSnapshot(doc=>{
+    if(doc.exists && doc.data().data){
+      workOrders = doc.data().data;
+    }else{
+      workOrders = [];
+      APPDATA.doc("workorders").set({data: []});
+    }
+    firstLoadDone.workorders = true;
+    checkFirstLoadComplete();
+    if(document.getElementById("panel-workorders").classList.contains("active")){
+      renderOpenWorkOrders();
+      renderClosedWorkOrders();
+    }
+  }, err=>{ console.error(err); showToast("Sync error loading work orders."); });
 }
 
 function saveEntries(){
@@ -617,6 +755,26 @@ function saveDescriptions(){
 }
 function saveEmployees(){
   APPDATA.doc("employees").set({data: employees}).catch(err=>{ console.error(err); showToast("Failed to sync — check your connection."); });
+}
+function saveRecipes(){
+  APPDATA.doc("recipes").set({data: recipes}).catch(err=>{ console.error(err); showToast("Failed to sync — check your connection."); });
+}
+function saveWorkOrders(){
+  APPDATA.doc("workorders").set({data: workOrders}).catch(err=>{ console.error(err); showToast("Failed to sync — check your connection."); });
+}
+
+// Atomically hands out the next sequential ticket number (000001, 000002, ...)
+// so two devices creating tickets around the same time can't collide.
+function getNextTicketNumber(){
+  const counterRef = APPDATA.doc("ticketCounter");
+  return db.runTransaction(function(tx){
+    return tx.get(counterRef).then(function(doc){
+      let next = 1;
+      if(doc.exists && doc.data().next){ next = doc.data().next; }
+      tx.set(counterRef, {next: next + 1});
+      return String(next).padStart(6, "0");
+    });
+  });
 }
 
 // One-time migration: pulls whatever this specific browser had saved locally
@@ -695,7 +853,7 @@ function buildMaterialSelectOptions(select){
   select.appendChild(miscOpt);
 
   descriptions.filter(d=>d!==MISC).forEach(desc=>{
-    const names = materialsForDescription(desc);
+    const names = materials.filter(m => m.description === desc && !m.requiresWorkOrder).map(m => m.name);
     if(names.length === 0) return;
     const group = document.createElement("optgroup");
     group.label = desc;
@@ -707,6 +865,9 @@ function buildMaterialSelectOptions(select){
     });
     select.appendChild(group);
   });
+
+  const noteEl = document.getElementById("wo-entry-note");
+  if(noteEl) noteEl.style.display = materials.some(m=>m.requiresWorkOrder) ? "block" : "none";
 }
 
 function initForm(){
@@ -744,13 +905,20 @@ function todayIso(){
 function switchTab(name){
   document.getElementById("panel-entry").classList.toggle("active", name==="entry");
   document.getElementById("panel-dashboard").classList.toggle("active", name==="dashboard");
+  document.getElementById("panel-workorders").classList.toggle("active", name==="workorders");
   document.getElementById("panel-manage").classList.toggle("active", name==="manage");
   document.getElementById("tab-entry-btn").classList.toggle("active", name==="entry");
   document.getElementById("tab-dashboard-btn").classList.toggle("active", name==="dashboard");
+  document.getElementById("tab-workorders-btn").classList.toggle("active", name==="workorders");
   document.getElementById("tab-manage-btn").classList.toggle("active", name==="manage");
   if(name === "dashboard"){
     initDashboardFilters();
     renderDashboard();
+  }
+  if(name === "workorders"){
+    initWorkOrderForm();
+    renderOpenWorkOrders();
+    renderClosedWorkOrders();
   }
   if(name === "manage"){
     renderManage();
@@ -1428,11 +1596,277 @@ function exportFilteredCsv(){
   URL.revokeObjectURL(url);
 }
 
+/* ===================== WORK ORDERS TAB ===================== */
+
+// Updates the Work Order form's dropdown options in place (without resetting dates/qty
+// already typed in) when materials or employees change via live sync from another device.
+function refreshWorkOrderFormOptions(){
+  const itemSel = document.getElementById("wo-item-code");
+  const prevItem = itemSel.value;
+  const names = getWorkOrderMaterialNames();
+  populateSelect(itemSel, names, false);
+  if(names.includes(prevItem)) itemSel.value = prevItem;
+
+  const emp1Sel = document.getElementById("wo-emp1");
+  const prevEmp1 = emp1Sel.value;
+  populateSelect(emp1Sel, employees, false);
+  if(employees.includes(prevEmp1)) emp1Sel.value = prevEmp1;
+
+  const emp2Sel = document.getElementById("wo-emp2");
+  const prevEmp2 = emp2Sel.value;
+  populateSelect(emp2Sel, employees, true, "— None —");
+  if(employees.includes(prevEmp2)) emp2Sel.value = prevEmp2;
+
+  updateWorkOrderComponentsPreview();
+}
+
+function initWorkOrderForm(){
+  populateSelect(document.getElementById("wo-item-code"), getWorkOrderMaterialNames(), false);
+  populateSelect(document.getElementById("wo-emp1"), employees, false);
+  populateSelect(document.getElementById("wo-emp2"), employees, true, "— None —");
+  const today = todayIso();
+  document.getElementById("wo-ticket-date").value = today;
+  document.getElementById("wo-start-date").value = today;
+  document.getElementById("wo-due-date").value = today;
+  updateWorkOrderComponentsPreview();
+}
+
+// Recomputes the components preview table whenever the Item Code or Quantity changes.
+// "Qty Actual Used" defaults to the recipe's qty-per-unit scaled by the quantity, but stays editable.
+function updateWorkOrderComponentsPreview(){
+  const wrap = document.getElementById("wo-components-preview");
+  const itemCode = document.getElementById("wo-item-code").value;
+  const qty = parseFloat(document.getElementById("wo-qty").value) || 0;
+
+  if(!itemCode){
+    wrap.innerHTML = '<div class="empty-state">No materials are flagged for Work Orders yet. Go to the Manage tab, check "Work Order?" next to a material, and define its recipe.</div>';
+    return;
+  }
+
+  const recipe = recipes[itemCode] || [];
+  if(recipe.length === 0){
+    wrap.innerHTML = `<div class="empty-state">No recipe defined yet for "${escapeHtml(itemCode)}". Add components for it on the Manage tab.</div>`;
+    return;
+  }
+
+  let html = '<table><thead><tr><th>Item Code</th><th>Item Description</th><th>UOM</th><th class="qty-col">Qty Actual Used</th></tr></thead><tbody>';
+  recipe.forEach((c,i)=>{
+    const planned = (c.qtyPerUnit * qty) || 0;
+    html += `<tr>
+      <td>${escapeHtml(c.itemCode)}</td>
+      <td>${escapeHtml(c.itemDescription)}</td>
+      <td>${escapeHtml(c.uom)}</td>
+      <td class="qty-col"><input type="number" step="any" min="0" class="wo-component-qty" data-index="${i}" value="${planned}" style="text-align:right;"></td>
+    </tr>`;
+  });
+  html += '</tbody></table>';
+  wrap.innerHTML = html;
+}
+
+function resetWorkOrderForm(){
+  document.getElementById("wo-description").value = "";
+  document.getElementById("wo-qty").value = "";
+  document.getElementById("wo-emp1").selectedIndex = 0;
+  document.getElementById("wo-emp2").selectedIndex = 0;
+  const today = todayIso();
+  document.getElementById("wo-ticket-date").value = today;
+  document.getElementById("wo-start-date").value = today;
+  document.getElementById("wo-due-date").value = today;
+  updateWorkOrderComponentsPreview();
+}
+
+function createWorkOrder(){
+  const itemCode = document.getElementById("wo-item-code").value;
+  const description = document.getElementById("wo-description").value.trim();
+  const qty = parseInt(document.getElementById("wo-qty").value, 10);
+  const emp1 = document.getElementById("wo-emp1").value;
+  const emp2 = document.getElementById("wo-emp2").value;
+  const workTicketDate = document.getElementById("wo-ticket-date").value;
+  const startDate = document.getElementById("wo-start-date").value;
+  const dueDate = document.getElementById("wo-due-date").value;
+
+  if(!itemCode){ showToast("No material selected — flag one as \"Work Order?\" on the Manage tab first."); return; }
+  if(!qty || qty <= 0){ showToast("Please enter a valid quantity."); return; }
+  if(!emp1){ showToast("Please pick an employee."); return; }
+  if(!workTicketDate){ showToast("Please pick a Work Ticket Date."); return; }
+
+  const componentInputs = document.querySelectorAll("#wo-components-preview .wo-component-qty");
+  const recipe = recipes[itemCode] || [];
+  const components = recipe.map((c, i)=>{
+    const input = componentInputs[i];
+    const qtyActual = input ? (parseFloat(input.value) || 0) : (c.qtyPerUnit * qty);
+    return { itemCode: c.itemCode, itemDescription: c.itemDescription, uom: c.uom, qtyActual };
+  });
+
+  const emps = emp2 && emp2 !== emp1 ? [emp1, emp2] : [emp1];
+
+  showToast("Creating ticket…");
+  getNextTicketNumber().then(ticketNo=>{
+    const wo = {
+      id: Date.now() + "-" + Math.random().toString(36).slice(2,7),
+      ticketNo,
+      itemCode,
+      description,
+      qty,
+      employees: emps,
+      workTicketDate, startDate, dueDate,
+      components,
+      status: "open",
+      createdAt: todayIso(),
+      closeDate: null,
+      closedEntryId: null
+    };
+    workOrders.push(wo);
+    saveWorkOrders();
+    resetWorkOrderForm();
+    renderOpenWorkOrders();
+    showToast(`Work Order #${ticketNo} created.`);
+  }).catch(err=>{
+    console.error(err);
+    showToast("Couldn't create ticket — check your connection and try again.");
+  });
+}
+
+function renderOpenWorkOrders(){
+  const wrap = document.getElementById("wo-open-wrap");
+  const open = workOrders.filter(w=>w.status==="open").sort((a,b)=> b.ticketNo.localeCompare(a.ticketNo));
+  if(open.length === 0){
+    wrap.innerHTML = '<div class="empty-state">No open work orders.</div>';
+    return;
+  }
+  let html = '<table><thead><tr><th>Ticket #</th><th>Item Code</th><th>Description</th><th class="qty-col">Qty</th><th>Due</th><th>Employee(s)</th><th class="no-print">Actions</th></tr></thead><tbody>';
+  open.forEach(w=>{
+    html += `<tr>
+      <td>${escapeHtml(w.ticketNo)}</td>
+      <td><span class="pill">${escapeHtml(w.itemCode)}</span></td>
+      <td>${escapeHtml(w.description)}</td>
+      <td class="qty-col">${w.qty}</td>
+      <td>${formatDateDisplay(w.dueDate)}</td>
+      <td>${w.employees.join(" &amp; ")}</td>
+      <td class="no-print">
+        <div class="row-actions">
+          <button class="btn ghost small" onclick="printWorkOrder('${w.id}')">Print</button>
+          <button class="btn primary small" onclick="closeWorkOrder('${w.id}')">Close Out</button>
+          <button class="btn danger small" onclick="deleteWorkOrder('${w.id}')">Delete</button>
+        </div>
+      </td>
+    </tr>`;
+  });
+  html += '</tbody></table>';
+  wrap.innerHTML = html;
+}
+
+function renderClosedWorkOrders(){
+  const wrap = document.getElementById("wo-closed-wrap");
+  const closed = workOrders.filter(w=>w.status==="closed").sort((a,b)=> b.ticketNo.localeCompare(a.ticketNo));
+  if(closed.length === 0){
+    wrap.innerHTML = '<div class="empty-state">No closed work orders yet.</div>';
+    return;
+  }
+  let html = '<table><thead><tr><th>Ticket #</th><th>Item Code</th><th class="qty-col">Qty</th><th>Closed</th><th>Employee(s)</th><th class="no-print">Actions</th></tr></thead><tbody>';
+  closed.forEach(w=>{
+    html += `<tr>
+      <td>${escapeHtml(w.ticketNo)}</td>
+      <td><span class="pill">${escapeHtml(w.itemCode)}</span></td>
+      <td class="qty-col">${w.qty}</td>
+      <td>${formatDateDisplay(w.closeDate)}</td>
+      <td>${w.employees.join(" &amp; ")}</td>
+      <td class="no-print"><button class="btn ghost small" onclick="printWorkOrder('${w.id}')">Print</button></td>
+    </tr>`;
+  });
+  html += '</tbody></table>';
+  wrap.innerHTML = html;
+}
+
+// This is the moment a Work Order becomes a real production entry that shows up on the Dashboard.
+function closeWorkOrder(id){
+  const wo = workOrders.find(w=>w.id===id);
+  if(!wo) return;
+  if(!confirm(`Close out Work Order #${wo.ticketNo}? This will log ${wo.qty} piece${wo.qty===1?'':'s'} of "${wo.itemCode}" to the production log dated today.`)) return;
+
+  const closeDate = todayIso();
+  const entry = {
+    id: Date.now() + "-" + Math.random().toString(36).slice(2,7),
+    date: closeDate,
+    employees: wo.employees,
+    material: wo.itemCode,
+    description: descriptionForMaterial(wo.itemCode) || wo.description || "",
+    qty: wo.qty
+  };
+  entries.push(entry);
+  saveEntries();
+
+  wo.status = "closed";
+  wo.closeDate = closeDate;
+  wo.closedEntryId = entry.id;
+  saveWorkOrders();
+
+  renderOpenWorkOrders();
+  renderClosedWorkOrders();
+  renderRecentEntries();
+  showToast(`Work Order #${wo.ticketNo} closed out — logged to production.`);
+}
+
+function deleteWorkOrder(id){
+  const wo = workOrders.find(w=>w.id===id);
+  if(!wo) return;
+  if(!confirm(`Delete Work Order #${wo.ticketNo}? This cannot be undone.`)) return;
+  workOrders = workOrders.filter(w=>w.id!==id);
+  saveWorkOrders();
+  renderOpenWorkOrders();
+  showToast("Work Order deleted.");
+}
+
+function printWorkOrder(id){
+  const wo = workOrders.find(w=>w.id===id);
+  if(!wo) return;
+
+  const now = new Date();
+  const printedAt = now.toLocaleString();
+
+  let html = `<div class="ticket-sheet">
+    <div class="ticket-head-row"><span>${printedAt}</span><span>Crating Ticket</span></div>
+    <h1>Crating Ticket</h1>
+    <div class="ticket-meta">
+      <div>
+        <div>Work Ticket No.: <b>${escapeHtml(wo.ticketNo)}</b></div>
+        <div>Item Code: <b>${escapeHtml(wo.itemCode)}</b></div>
+        <div>Description: <b>${escapeHtml(wo.description || "")}</b></div>
+      </div>
+      <div>
+        <div>Work Ticket Date: <b>${formatDateDisplay(wo.workTicketDate)}</b></div>
+        <div>Start Date: <b>${formatDateDisplay(wo.startDate)}</b></div>
+        <div>Due Date: <b>${formatDateDisplay(wo.dueDate)}</b></div>
+      </div>
+    </div>
+    <div>Quantity: <b>${wo.qty.toFixed ? wo.qty.toFixed(2) : wo.qty} EA</b></div>
+    <h2 class="ticket-section-title">CRATING</h2>
+    <table>
+      <thead><tr><th>Item Code</th><th>Item Description</th><th>UOM</th><th class="qty-col">Quantity Actual Used</th></tr></thead>
+      <tbody>`;
+  wo.components.forEach(c=>{
+    html += `<tr><td>${escapeHtml(c.itemCode)}</td><td>${escapeHtml(c.itemDescription)}</td><td>${escapeHtml(c.uom)}</td><td class="qty-col">${Number(c.qtyActual).toFixed(2)}</td></tr>`;
+  });
+  html += `</tbody>
+    </table>
+    <div class="ticket-print-footer">PRINT DATE/TIME: ${printedAt}</div>
+  </div>`;
+
+  document.getElementById("ticket-print-area").innerHTML = html;
+  document.body.classList.add("printing-ticket");
+  window.print();
+}
+window.addEventListener("afterprint", function(){
+  document.body.classList.remove("printing-ticket");
+});
+
 /* ===================== MANAGE TAB ===================== */
 
 function renderManage(){
   renderManageMaterials();
   renderManageEmployees();
+  renderRecipeMaterialSelect();
+  renderRecipeEditor();
 }
 
 function renderManageMaterials(){
@@ -1440,11 +1874,12 @@ function renderManageMaterials(){
   if(materials.length === 0){
     wrap.innerHTML = '<div class="empty-state">No materials yet.</div>';
   }else{
-    let html = '<table><thead><tr><th>Material</th><th>Description</th><th>Actions</th></tr></thead><tbody>';
+    let html = '<table><thead><tr><th>Material</th><th>Description</th><th>Work Order?</th><th>Actions</th></tr></thead><tbody>';
     [...materials].sort((a,b)=>a.description.localeCompare(b.description) || a.name.localeCompare(b.name)).forEach(m=>{
       html += `<tr>
         <td>${escapeHtml(m.name)}</td>
         <td><span class="pill">${escapeHtml(m.description)}</span></td>
+        <td><input type="checkbox" ${m.requiresWorkOrder ? "checked" : ""} onchange="toggleWorkOrderFlag('${encodeURIComponent(m.name)}', this.checked)"></td>
         <td><button class="btn danger small" onclick="deleteMaterial('${encodeURIComponent(m.name)}')">Delete</button></td>
       </tr>`;
     });
@@ -1458,6 +1893,17 @@ function renderManageMaterials(){
     opt.value = d;
     datalist.appendChild(opt);
   });
+}
+
+function toggleWorkOrderFlag(encodedName, checked){
+  const name = decodeURIComponent(encodedName);
+  const m = materials.find(x=>x.name === name);
+  if(!m) return;
+  m.requiresWorkOrder = checked;
+  saveMaterials();
+  refreshFormOptions();
+  renderRecipeMaterialSelect();
+  showToast(checked ? `"${name}" now requires a Work Order.` : `"${name}" no longer requires a Work Order.`);
 }
 
 function renderManageEmployees(){
@@ -1511,6 +1957,85 @@ function mergeEmployee(encodedName){
   showToast(`Merged "${source}" into "${target}" (${affected} entr${affected===1?'y':'ies'} updated).`);
 }
 
+/* ===================== WORK ORDER RECIPES (Manage tab) ===================== */
+
+function getWorkOrderMaterialNames(){
+  return materials.filter(m=>m.requiresWorkOrder).map(m=>m.name).sort();
+}
+
+function renderRecipeMaterialSelect(){
+  const select = document.getElementById("recipe-material-select");
+  const current = select.value;
+  const names = getWorkOrderMaterialNames();
+  populateSelect(select, names, false);
+  if(names.includes(current)) select.value = current;
+}
+
+function renderRecipeEditor(){
+  const select = document.getElementById("recipe-material-select");
+  const wrap = document.getElementById("recipe-editor-wrap");
+  const material = select.value;
+
+  if(!material){
+    wrap.innerHTML = '<div class="empty-state">No materials are flagged "Work Order?" yet — check the box next to a material above first.</div>';
+    return;
+  }
+
+  const rows = recipes[material] || [];
+  if(rows.length === 0){
+    wrap.innerHTML = `<div class="empty-state">No components defined yet for "${escapeHtml(material)}". Add one below.</div>`;
+    return;
+  }
+
+  let html = '<table><thead><tr><th>Item Code</th><th>Item Description</th><th>UOM</th><th class="qty-col">Qty / Unit</th><th>Actions</th></tr></thead><tbody>';
+  rows.forEach((c, i)=>{
+    html += `<tr>
+      <td>${escapeHtml(c.itemCode)}</td>
+      <td>${escapeHtml(c.itemDescription)}</td>
+      <td>${escapeHtml(c.uom)}</td>
+      <td class="qty-col">${c.qtyPerUnit}</td>
+      <td><button class="btn danger small" onclick="deleteRecipeComponent('${encodeURIComponent(material)}', ${i})">Delete</button></td>
+    </tr>`;
+  });
+  html += '</tbody></table>';
+  wrap.innerHTML = html;
+}
+
+function addRecipeComponent(){
+  const select = document.getElementById("recipe-material-select");
+  const material = select.value;
+  if(!material){ showToast("Flag a material as \"Work Order?\" first."); return; }
+
+  const itemCode = document.getElementById("r-new-item-code").value.trim();
+  const itemDescription = document.getElementById("r-new-item-desc").value.trim();
+  const uom = document.getElementById("r-new-uom").value.trim();
+  const qtyPerUnit = parseFloat(document.getElementById("r-new-qty").value);
+
+  if(!itemCode){ showToast("Enter an Item Code."); return; }
+  if(!qtyPerUnit || qtyPerUnit <= 0){ showToast("Enter a valid Qty per unit."); return; }
+
+  if(!recipes[material]) recipes[material] = [];
+  recipes[material].push({ itemCode, itemDescription, uom, qtyPerUnit });
+  saveRecipes();
+
+  document.getElementById("r-new-item-code").value = "";
+  document.getElementById("r-new-item-desc").value = "";
+  document.getElementById("r-new-uom").value = "";
+  document.getElementById("r-new-qty").value = "";
+  renderRecipeEditor();
+  showToast("Component added.");
+}
+
+function deleteRecipeComponent(encodedMaterial, index){
+  const material = decodeURIComponent(encodedMaterial);
+  if(!recipes[material]) return;
+  if(!confirm("Remove this component from the recipe?")) return;
+  recipes[material].splice(index, 1);
+  saveRecipes();
+  renderRecipeEditor();
+  showToast("Component removed.");
+}
+
 function addMaterial(){
   const nameInput = document.getElementById("m-new-material");
   const descInput = document.getElementById("m-new-material-desc");
@@ -1529,7 +2054,7 @@ function addMaterial(){
     saveDescriptions();
   }
 
-  materials.push({name, description: finalDesc});
+  materials.push({name, description: finalDesc, requiresWorkOrder: false});
   saveMaterials();
   nameInput.value = "";
   descInput.value = "";
