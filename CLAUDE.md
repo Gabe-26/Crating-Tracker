@@ -24,7 +24,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 - **Open follow-ups** (confirm with the user before assuming they're done):
   - In Supabase, `shop-login.sql` has been run, and both "Allow anonymous sign-ins" and "Allow new users to sign up" are off.
   - Firestore rules are set to `allow write: if false;` so a stale old tab can't save there.
-  - A design check flagged one low-contrast text style in the CSS. Not looked into yet.
+  - A design check flagged one low-contrast text style in the old CSS. The December 2026 redesign replaced that stylesheet; it hasn't been re-checked.
   - Saving needs a connection. Offline entries aren't queued; they show an error.
 
 ## Tests
@@ -43,7 +43,7 @@ node tests/login.test.js        # lock screen: wrong/right passcode, staying sig
 - `channel().on('postgres_changes').subscribe`
 - `auth.getSession/signInWithPassword/signOut/onAuthStateChange` (the shop password is `window.__shopPassword`, default `Crating2026`)
 
-It also reproduces error codes 23505, 23503 and P0001, and sends realtime events. The fake re-implements both database functions in JS, so if you change them in `schema.sql`, update the fake too.
+It also reproduces error codes 23505, 23503 and P0001, and sends realtime events. It replaces `window.Chart` with a stub, so the tests never draw real charts. The fake re-implements both database functions in JS, so if you change them in `schema.sql`, update the fake too.
 
 You can check the SQL itself against a throwaway local Postgres 16 (`/usr/lib/postgresql/16/bin`). First create stand-in roles `anon` and `authenticated` and a `supabase_realtime` publication.
 
@@ -76,11 +76,13 @@ You can check the SQL itself against a throwaway local Postgres 16 (`/usr/lib/po
 - Entries store employee and material names as plain text, not foreign keys, so history survives deleting an employee or material.
 
 ### UI
-- There are four tab panels (`panel-entry`, `panel-dashboard`, `panel-workorders`, `panel-manage`). `switchTab(name)` toggles them and triggers that tab's render. Rendering is imperative: functions build HTML strings and assign `innerHTML`, and buttons use inline `onclick="fn('...')"`.
+- There are four tab panels (`panel-entry`, `panel-dashboard`, `panel-workorders`, `panel-manage`). `switchTab(name)` toggles them and triggers that tab's render.
+- **Layout:** a "copper glass" look: a fixed `.backdrop` (CSS gradients, no images) behind frosted panels (`backdrop-filter`). The four tab buttons sit in a left `.sidebar` (a top bar under 900px), and `renderPageHead()` fills the title, subtitle and buttons above the active tab.
+- **Entry hero:** `renderHero()` draws the top row of the Entry tab: today's pieces against the average of the last 30 production days (the ring), who has logged today, this week, and the oldest open work orders. It runs whenever entries or work orders change. Rendering is imperative: functions build HTML strings and assign `innerHTML`, and buttons use inline `onclick="fn('...')"`.
 - Always pass user-supplied strings through `escapeHtml()` for HTML, and through `attrSafe()` (which URI-encodes) for values put into inline `onclick` handlers or ids. The handler then decodes them with `decodeURIComponent`.
 - `refreshFormOptions()` keeps the Entry form's current selections when the lists change on another device. Keep that behavior if you change it.
 - **Dashboard:** filters feed `getFilteredEntries()`, which feeds the summary cards, aggregate tables and three Chart.js charts (by employee, by material, daily). The charts have switchable chart types and open a detail modal when clicked. Call `destroyChart` on a chart before re-creating it.
-- **Theming** uses CSS custom properties on `:root` and `:root[data-theme="dark"]`. The theme is saved in localStorage (`aii_crating_theme`). Prefer the variables over hard-coded colors.
+- **Theming** uses CSS custom properties on `:root` and `:root[data-theme="dark"]` (`--glass*`, `--coral*`, `--ink*`; the old `--amber`/`--steel` names are kept as aliases). The theme is saved in localStorage (`aii_crating_theme`). Prefer the variables over hard-coded colors. Chart colors come from `getChartPalette()` and `CHART_SWATCH`.
 - **Printing:** `printWorkOrder()` fills `#ticket-print-area` and adds the `body.printing-ticket` class; `@media print` rules hide everything else. Elements with the `no-print` class are hidden when printing.
 
 ### Manage tab utilities
