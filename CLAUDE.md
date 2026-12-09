@@ -77,12 +77,12 @@ You can check the SQL itself against a throwaway local Postgres 16 (`/usr/lib/po
 
 ### UI
 - There are four tab panels (`panel-entry`, `panel-dashboard`, `panel-workorders`, `panel-manage`). `switchTab(name)` toggles them and triggers that tab's render.
-- **Layout:** a "copper glass" look: a fixed `.backdrop` (CSS gradients, no images) behind frosted panels (`backdrop-filter`). The four tab buttons sit in a left `.sidebar` (a top bar under 900px), and `renderPageHead()` fills the title, subtitle and buttons above the active tab.
+- **Layout:** a green "frosted glass" look: a fixed `.backdrop` (CSS gradients, no images) behind frosted panels (`backdrop-filter`). The four tab buttons sit in a left `.sidebar` (a top bar under 900px), and `renderPageHead()` fills the title, subtitle and buttons above the active tab.
 - **Entry hero:** `renderHero()` draws the top row of the Entry tab: today's pieces against the average of the last 30 production days (the ring), who has logged today, this week, and the oldest open work orders. It runs whenever entries or work orders change. Rendering is imperative: functions build HTML strings and assign `innerHTML`, and buttons use inline `onclick="fn('...')"`.
 - Always pass user-supplied strings through `escapeHtml()` for HTML, and through `attrSafe()` (which URI-encodes) for values put into inline `onclick` handlers or ids. The handler then decodes them with `decodeURIComponent`.
 - `refreshFormOptions()` keeps the Entry form's current selections when the lists change on another device. Keep that behavior if you change it.
 - **Dashboard:** filters feed `getFilteredEntries()`, which feeds the summary cards, aggregate tables and three Chart.js charts (by employee, by material, daily). The charts have switchable chart types and open a detail modal when clicked. Call `destroyChart` on a chart before re-creating it.
-- **Theming** uses CSS custom properties on `:root` and `:root[data-theme="dark"]` (`--glass*`, `--coral*`, `--ink*`; the old `--amber`/`--steel` names are kept as aliases). The theme is saved in localStorage (`aii_crating_theme`). Prefer the variables over hard-coded colors. Chart colors come from `getChartPalette()` and `CHART_SWATCH`.
+- **Theming** uses CSS custom properties on `:root` and `:root[data-theme="dark"]` (`--glass*`, `--coral*`, `--ink*`; despite the name, `--coral`/`--coral-deep` now hold the green accent, and the old `--amber`/`--steel` names are kept as aliases). The theme is saved in localStorage (`aii_crating_theme`). Prefer the variables over hard-coded colors. Chart colors come from `getChartPalette()` and `CHART_SWATCH`.
 - **Printing:** `printWorkOrder()` fills `#ticket-print-area` and adds the `body.printing-ticket` class; `@media print` rules hide everything else. Elements with the `no-print` class are hidden when printing.
 
 ### Manage tab utilities
