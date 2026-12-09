@@ -25,9 +25,13 @@ const preload={ descriptions:[{name:'FOR FENCES AND GATE',sort_order:1},{name:'C
   R.employeesSorted = await ev(()=>employees.join());
   R.woMaterialHiddenFromEntry = await ev(()=>![...document.querySelectorAll('#f-material option')].some(o=>o.value==='GATE SKID'));
 
-  // add entry
+  // add entry: the form lives in a pop-up opened from the page header
+  R.entryModalHidden = await ev(()=>!document.getElementById('entry-modal').classList.contains('show'));
+  await p.click('#page-actions >> text=Log production');
+  R.entryModalOpens = await ev(()=>document.getElementById('entry-modal').classList.contains('show'));
   await p.selectOption('#f-material',"4' NEW"); await p.selectOption('#f-emp1','PABLO'); await p.fill('#f-date','2026-12-09'); await p.fill('#f-qty','7');
-  await p.click('text=Add Entry'); await wait();
+  await p.click('#entry-submit-btn'); await wait();
+  R.entryModalClosedAfterAdd = await ev(()=>!document.getElementById('entry-modal').classList.contains('show'));
   R.added = await ev(()=>__db.entries.some(e=>e.qty===7 && e.employees[0]==='PABLO' && e.description==='FOR FENCES AND GATE'));
   R.recentTopIsNew = await ev(()=>document.querySelector('#recent-entries-wrap tbody tr td:nth-child(5)').textContent.trim());
   R.toastAdd = await p.textContent('#toast');
@@ -37,22 +41,27 @@ const preload={ descriptions:[{name:'FOR FENCES AND GATE',sort_order:1},{name:'C
   R.liveInsert = await ev(()=>entries.some(e=>e.description==='remote'));
 
   // remote adds employee while I've picked selections -> my form keeps them
+  await ev(()=>openEntryModal());
   await p.selectOption('#f-material',"4' NEW"); await p.selectOption('#f-emp1','JUAN'); await p.fill('#f-qty','5');
   await ev(()=>__remote.insert('employees',[{name:'AARON'}])); await wait();
   R.formKept = await ev(()=>[document.getElementById('f-material').value, document.getElementById('f-emp1').value, document.getElementById('f-qty').value].join('|'));
   R.newEmpInDropdown = await ev(()=>[...document.querySelectorAll('#f-emp1 option')].some(o=>o.value==='AARON'));
 
   // failed save keeps input
-  await ev(()=>{ window.__failNext=1; }); await p.click('text=Add Entry'); await wait();
+  await ev(()=>{ window.__failNext=1; }); await p.click('#entry-submit-btn'); await wait();
   R.failToast = await p.textContent('#toast'); R.failKeptQty = await p.inputValue('#f-qty');
-  await p.fill('#f-qty',''); await ev(()=>resetForm());
+  R.failKeptModalOpen = await ev(()=>document.getElementById('entry-modal').classList.contains('show'));
+  await p.keyboard.press('Escape');
+  R.escapeClosesAndClears = await ev(()=>!document.getElementById('entry-modal').classList.contains('show') && document.getElementById('f-qty').value==='');
 
   // edit entry, and edit one deleted elsewhere
   const myId = await ev(()=>__db.entries.find(e=>e.qty===7).id);
-  await ev(id=>editEntry(id), myId); await p.fill('#f-qty','8'); await p.click('text=Add Entry'); await wait();
+  await ev(id=>editEntry(id), myId);
+  R.editOpensModal = await ev(()=>document.getElementById('entry-modal').classList.contains('show') && document.getElementById('entry-modal-title').textContent==='Edit entry' && document.getElementById('entry-submit-btn').textContent==='Save changes');
+  await p.fill('#f-qty','8'); await p.click('#entry-submit-btn'); await wait();
   R.edited = await ev(id=>__db.entries.find(e=>e.id===id).qty===8 && entries.find(e=>e.id===id).qty===8, myId);
   await ev(id=>editEntry(id), 'e00001'); await ev(()=>__remote.delete('entries','id','e00001')); await wait();
-  await p.fill('#f-qty','9'); await p.click('text=Add Entry'); await wait();
+  await p.fill('#f-qty','9'); await p.click('#entry-submit-btn'); await wait();
   R.editDeletedMsg = await p.textContent('#toast');
   R.editDeletedNotRecreated = await ev(()=>!__db.entries.some(e=>e.id==='e00001'));
 
