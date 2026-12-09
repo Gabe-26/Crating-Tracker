@@ -89,5 +89,5 @@ You can check the SQL itself against a throwaway local Postgres 16 (`/usr/lib/po
 ### Manage tab utilities
 - Add and delete materials and employees, toggle the "Work Order?" flag, and edit recipes.
 - **Merge employee** moves all entries from one name to another (used to fix typos), via `merge_employee`.
-- **CSV import** loads legacy Notion exports. It needs `EMPLOYEES`, `Date` and `QTY` columns; `MATERIAL*` and `DESCRIPTION` are optional. It normalizes names with `EMPLOYEE_ALIASES` and `DESCRIPTION_ALIASES` and dates with `parseLegacyDate`, and saves with `insertInChunks`.
+- **CSV import** (the last card on the Manage tab) loads legacy Notion exports. It needs `EMPLOYEES`, `Date` and `QTY` columns; `MATERIAL*` and `DESCRIPTION` are optional. It normalizes names with `EMPLOYEE_ALIASES` and `DESCRIPTION_ALIASES` and dates with `parseLegacyDate`, and saves with `insertInChunks`.
 - **CSV export** downloads the filtered dashboard data (`exportFilteredCsv`).

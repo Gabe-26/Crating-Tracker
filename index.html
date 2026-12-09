@@ -650,16 +650,6 @@
       <div class="week-card glass" id="week-card"></div>
     </div>
 
-    <div class="card" id="import-card">
-      <h2>Import Legacy CSV</h2>
-      <div class="note-banner">
-        Import a CSV with columns <strong>EMPLOYEES, DESCRIPTION, Date, MATERIALL, QTY</strong> (e.g. exported from Notion). If a row's material matches one on your Manage list, its description is filled in automatically; unmatched rows are filed under MISC with the original text kept as the description, so nothing is lost.
-      </div>
-      <label class="file-btn" for="csv-file">Choose CSV File</label>
-      <input type="file" id="csv-file" accept=".csv" onchange="handleCsvImport(event)">
-      <div id="import-summary" class="import-summary"></div>
-    </div>
-
     <div class="card">
       <h2>Recent Entries</h2>
       <div id="recent-entries-wrap" class="table-scroll"></div>
@@ -830,6 +820,16 @@
       </div>
     </div>
 
+
+    <div class="card" id="import-card">
+      <h2>Import Legacy CSV</h2>
+      <div class="note-banner">
+        Import a CSV with columns <strong>EMPLOYEES, DESCRIPTION, Date, MATERIALL, QTY</strong> (e.g. exported from Notion). If a row's material matches one on your Manage list, its description is filled in automatically; unmatched rows are filed under MISC with the original text kept as the description, so nothing is lost.
+      </div>
+      <label class="file-btn" for="csv-file">Choose CSV File</label>
+      <input type="file" id="csv-file" accept=".csv" onchange="handleCsvImport(event)">
+      <div id="import-summary" class="import-summary"></div>
+    </div>
 
   </section>
 
@@ -1363,7 +1363,7 @@ function todayIso(){
 const PAGE_HEADS = {
   dashboard: { title: "Dashboard", sub: "Production totals for whatever filters you pick. Click a chart to see the entries behind it." },
   workorders: { title: "Work orders", sub: "Create crating tickets, print them, and close them out when the job is done." },
-  manage: { title: "Manage", sub: "Materials, work order recipes and the employee list." }
+  manage: { title: "Manage", sub: "Materials, work order recipes, the employee list and CSV import." }
 };
 
 function activeTabName(){
@@ -1384,7 +1384,6 @@ function renderPageHead(){
       ? `${dateText}. ${open} work order${open===1?" is":"s are"} open.`
       : `${dateText}. No work orders are open.`;
     actionsEl.innerHTML = `
-      <button class="btn ghost" onclick="document.getElementById('import-card').scrollIntoView({behavior:'smooth', block:'start'})">Import CSV</button>
       <button class="btn ghost" onclick="startWorkOrder()">+ New work order</button>
       <button class="btn" onclick="openEntryModal()">+ Log production</button>`;
   }else{
