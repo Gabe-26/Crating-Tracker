@@ -1,0 +1,286 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Crating Tracker — Firestore → Supabase migration</title>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.120.0/dist/umd/supabase.js"></script>
+<style>
+  body{ font-family: system-ui, sans-serif; max-width: 860px; margin: 32px auto; padding: 0 16px; color:#1e2530; line-height:1.45; }
+  h1{ font-size:1.4rem; } h2{ font-size:1.1rem; margin-top:28px; }
+  button{ font-size:1rem; padding:10px 18px; border-radius:8px; border:0; background:#33445c; color:#fff; cursor:pointer; }
+  button:disabled{ background:#9aa3ad; cursor:default; }
+  table{ border-collapse:collapse; margin:10px 0; } td,th{ border:1px solid #dcd8cf; padding:5px 10px; text-align:left; }
+  .ok{ color:#2f7d4f; font-weight:600; } .bad{ color:#b23b3b; font-weight:600; }
+  .note{ background:#fff6e8; border:1px solid #f0d29c; padding:10px 14px; border-radius:8px; }
+  pre{ background:#f2f0ec; padding:10px; border-radius:6px; white-space:pre-wrap; }
+  #log{ font-family: ui-monospace, monospace; font-size:0.85rem; }
+</style>
+</head>
+<body>
+<h1>Crating Tracker: copy data from Firestore to Supabase</h1>
+<p class="note"><strong>Run this before switching the shop over to the Supabase version, while nobody is entering data.</strong>
+It copies everything from the old Firestore database into Supabase. Firestore is only read, never changed.
+Running it again is safe <em>before</em> the switch (it overwrites what it copied last time), but don't run it
+after the shop has started using the Supabase version: it would overwrite their newer changes.</p>
+
+<h2>Step 1: read Firestore</h2>
+<button id="read-btn" onclick="readFirestore()">Read Firestore data</button>
+<div id="read-result"></div>
+
+<h2>Step 2: copy into Supabase</h2>
+<button id="copy-btn" onclick="copyToSupabase()" disabled>Copy to Supabase</button>
+<div id="copy-result"></div>
+<div id="log"></div>
+
+<script>
+const firebaseConfig = {
+  apiKey: "AIzaSyCZd9A7JI3IHyTeGuh8F4Z-UI3OQnuff3Q",
+  authDomain: "wood-crating-tracker.firebaseapp.com",
+  projectId: "wood-crating-tracker",
+  storageBucket: "wood-crating-tracker.firebasestorage.app",
+  messagingSenderId: "160842123966",
+  appId: "1:160842123966:web:87b920195b1e5442be6cef"
+};
+firebase.initializeApp(firebaseConfig);
+const fs = firebase.firestore();
+
+const SUPABASE_URL = "https://kouxljwnncvsmckptubt.supabase.co";
+const SUPABASE_KEY = "sb_publishable_P9Y7MKi7YFaquoBipQ851A_UAOMt4uv";
+const sb = supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
+
+let prepared = null;   // rows ready to insert, per table
+
+function log(msg){ document.getElementById("log").innerHTML += escapeHtml(msg) + "<br>"; }
+function escapeHtml(s){ return String(s).replace(/[&<>"]/g, c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c])); }
+const isDate = v => typeof v === "string" && /^\d{4}-\d{2}-\d{2}$/.test(v) && !isNaN(new Date(v + "T00:00:00Z"));
+const str = v => (v === null || v === undefined) ? "" : String(v).trim();
+
+/* ---------- Step 1: read and convert ---------- */
+
+async function readFirestore(){
+  const btn = document.getElementById("read-btn");
+  btn.disabled = true;
+  document.getElementById("read-result").innerHTML = "Reading…";
+  try{
+    await firebase.auth().signInAnonymously();
+    const snap = await fs.collection("appdata").get();
+    const docs = {};
+    snap.docs.forEach(d=>{ docs[d.id] = d.data() || {}; });
+    prepared = convert(docs);
+    showPrepared();
+    document.getElementById("copy-btn").disabled = false;
+  }catch(err){
+    console.error(err);
+    document.getElementById("read-result").innerHTML = `<p class="bad">Couldn't read Firestore: ${escapeHtml(err.message || err)}</p>`;
+  }finally{
+    btn.disabled = false;
+  }
+}
+
+function convert(docs){
+  const warnings = [];
+  const list = key => (docs[key] && Array.isArray(docs[key].data)) ? docs[key].data : [];
+
+  // Descriptions (keep their order)
+  const descNames = [];
+  list("descriptions").forEach(d=>{ const n = str(d); if(n && !descNames.includes(n)) descNames.push(n); });
+
+  // Materials
+  const materials = [];
+  list("materials").forEach(m=>{
+    const name = str(m && m.name);
+    if(!name){ warnings.push("Skipped a material with no name."); return; }
+    if(materials.some(x=>x.name === name)){ warnings.push(`Skipped duplicate material "${name}".`); return; }
+    let description = str(m.description);
+    if(!description){ description = "MISC"; warnings.push(`Material "${name}" had no description; filed under MISC.`); }
+    if(!descNames.includes(description)) descNames.push(description);
+    materials.push({ name, description, requires_work_order: !!m.requiresWorkOrder, sort_order: materials.length + 1 });
+  });
+  const descriptions = descNames.map((name, i)=>({ name, sort_order: i + 1 }));
+
+  // Employees
+  const employees = [];
+  list("employees").forEach(e=>{ const n = str(e); if(n && !employees.some(x=>x.name === n)) employees.push({ name: n }); });
+
+  // Entries: the single "entries" document, plus "entries-YYYY-MM" month documents if they exist
+  const rawEntries = [];
+  Object.keys(docs).forEach(k=>{
+    if(k === "entries" || /^entries-(\d{4}-\d{2}|undated)$/.test(k)) rawEntries.push(...list(k));
+  });
+  const entries = [];
+  const entryIds = new Set();
+  const migratedAt = new Date().toISOString();
+  let undated = 0, generatedIds = 0;
+  rawEntries.forEach((e, i)=>{
+    if(!e || typeof e !== "object"){ warnings.push(`Skipped an unreadable entry (#${i + 1}).`); return; }
+    let id = str(e.id);
+    if(!id){ id = "migrated-" + i; generatedIds++; }
+    if(entryIds.has(id)) return;  // exact duplicate id: keep the first
+    let emps = Array.isArray(e.employees) ? e.employees.map(str).filter(Boolean) : [str(e.employees)].filter(Boolean);
+    const qty = parseInt(e.qty, 10);
+    if(emps.length === 0 || !(qty > 0)){
+      warnings.push(`Skipped entry ${id} (${str(e.date) || "no date"}, ${str(e.material)}): missing employee or quantity.`);
+      return;
+    }
+    const date = isDate(e.date) ? e.date : null;
+    if(!date) undated++;
+    const row = { id, date, employees: emps, material: str(e.material) || "MISC", description: str(e.description), qty };
+    // Old ids start with the time the entry was saved: keep that so "most recent" order is right.
+    // Every row gets created_at (a batch whose rows have different fields would get nulls).
+    const ts = parseInt(id, 10);
+    row.created_at = (ts > 1e12 && ts < 4e12) ? new Date(ts).toISOString() : migratedAt;
+    entryIds.add(id);
+    entries.push(row);
+  });
+  if(undated) warnings.push(`${undated} entr${undated === 1 ? "y has" : "ies have"} no valid date; copied with an empty date.`);
+  if(generatedIds) warnings.push(`${generatedIds} entr${generatedIds === 1 ? "y had" : "ies had"} no id; gave them one.`);
+
+  // Recipes
+  const recipe_components = [];
+  const recipes = (docs.recipes && docs.recipes.data && typeof docs.recipes.data === "object") ? docs.recipes.data : {};
+  Object.keys(recipes).forEach(mat=>{
+    if(!materials.some(m=>m.name === mat)){ warnings.push(`Skipped the recipe for "${mat}": that material no longer exists.`); return; }
+    (recipes[mat] || []).forEach(c=>{
+      const q = Number(c && c.qtyPerUnit);
+      if(!str(c && c.itemCode) || !(q > 0)){ warnings.push(`Skipped a recipe component of "${mat}" with no item code or quantity.`); return; }
+      recipe_components.push({ material: mat, item_code: str(c.itemCode), item_description: str(c.itemDescription), uom: str(c.uom), qty_per_unit: q });
+    });
+  });
+
+  // Work orders
+  const work_orders = [];
+  let maxTicket = 0;
+  list("workorders").forEach(w=>{
+    if(!w || typeof w !== "object") return;
+    const ticket = str(w.ticketNo);
+    const id = str(w.id) || ("wo-" + ticket);
+    const qty = parseInt(w.qty, 10);
+    if(!ticket){ warnings.push(`Skipped a work order with no ticket number (id ${id}).`); return; }
+    if(work_orders.some(x=>x.ticket_no === ticket || x.id === id)){ warnings.push(`Skipped duplicate work order #${ticket}.`); return; }
+    if(!(qty > 0)){ warnings.push(`Skipped work order #${ticket}: no valid quantity.`); return; }
+    const n = parseInt(ticket, 10); if(n > maxTicket) maxTicket = n;
+    const status = w.status === "closed" ? "closed" : "open";
+    const closedEntry = str(w.closedEntryId);
+    if(closedEntry && !entryIds.has(closedEntry)) warnings.push(`Work order #${ticket}: its logged entry no longer exists; unlinked.`);
+    work_orders.push({
+      id, ticket_no: ticket, item_code: str(w.itemCode), description: str(w.description), qty,
+      employees: Array.isArray(w.employees) ? w.employees.map(str).filter(Boolean) : [],
+      work_ticket_date: isDate(w.workTicketDate) ? w.workTicketDate : (isDate(w.createdAt) ? w.createdAt : new Date().toISOString().slice(0,10)),
+      start_date: isDate(w.startDate) ? w.startDate : null,
+      due_date: isDate(w.dueDate) ? w.dueDate : null,
+      components: Array.isArray(w.components) ? w.components : [],
+      status,
+      created_at: isDate(w.createdAt) ? w.createdAt : (isDate(w.workTicketDate) ? w.workTicketDate : new Date().toISOString().slice(0,10)),
+      close_date: isDate(w.closeDate) ? w.closeDate : null,
+      closed_entry_id: closedEntry && entryIds.has(closedEntry) ? closedEntry : null
+    });
+  });
+  const counterNext = docs.ticketCounter ? parseInt(docs.ticketCounter.next, 10) || 0 : 0;
+  const lastTicket = Math.max(maxTicket, counterNext - 1);
+
+  return {
+    tables: { descriptions, materials, employees, entries, recipe_components, work_orders },
+    warnings, lastTicket,
+    sourceEntryCount: rawEntries.length,
+    qtyTotal: entries.reduce((s, e)=>s + e.qty, 0)
+  };
+}
+
+function showPrepared(){
+  const t = prepared.tables;
+  let html = `<p class="ok">Read Firestore. Ready to copy:</p><table><tr><th>Table</th><th>Rows</th></tr>`;
+  Object.keys(t).forEach(k=>{ html += `<tr><td>${k}</td><td>${t[k].length}</td></tr>`; });
+  html += `</table><p>Entries found in Firestore: ${prepared.sourceEntryCount} (after removing exact duplicates and unusable rows: ${t.entries.length}). Total quantity: ${prepared.qtyTotal}.</p>`;
+  if(prepared.warnings.length){
+    html += `<details open><summary>${prepared.warnings.length} note(s) about the data</summary><ul>${prepared.warnings.map(w=>`<li>${escapeHtml(w)}</li>`).join("")}</ul></details>`;
+  }
+  document.getElementById("read-result").innerHTML = html;
+}
+
+/* ---------- Step 2: copy and check ---------- */
+
+const PK = { descriptions: "name", materials: "name", employees: "name", entries: "id", work_orders: "id" };
+
+async function upsertAll(table, rows){
+  for(let i = 0; i < rows.length; i += 500){
+    const { error } = await sb.from(table).upsert(rows.slice(i, i + 500), { onConflict: PK[table] });
+    if(error) throw new Error(`${table}: ${error.message}`);
+    log(`${table}: ${Math.min(i + 500, rows.length)} / ${rows.length}`);
+  }
+}
+
+async function fetchAll(table, columns){
+  const out = [];
+  for(let from = 0; ; from += 1000){
+    const { data, error } = await sb.from(table).select(columns).range(from, from + 999);
+    if(error) throw new Error(`${table}: ${error.message}`);
+    out.push(...data);
+    if(data.length < 1000) return out;
+  }
+}
+
+async function copyToSupabase(){
+  if(!prepared) return;
+  if(!confirm("Copy all of this into Supabase now?")) return;
+  const btn = document.getElementById("copy-btn");
+  btn.disabled = true;
+  document.getElementById("log").innerHTML = "";
+  document.getElementById("copy-result").innerHTML = "Copying…";
+  try{
+    const { data: { session } } = await sb.auth.getSession();
+    if(!session){
+      const { error } = await sb.auth.signInAnonymously();
+      if(error) throw new Error("Supabase sign-in: " + error.message);
+    }
+    const t = prepared.tables;
+    await upsertAll("descriptions", t.descriptions);
+    await upsertAll("materials", t.materials);
+    await upsertAll("employees", t.employees);
+    await upsertAll("entries", t.entries);
+    // Recipe components have no natural key: replace them all.
+    { const { error } = await sb.from("recipe_components").delete().gte("id", 0); if(error) throw new Error("recipe_components: " + error.message); }
+    for(let i = 0; i < t.recipe_components.length; i += 500){
+      const { error } = await sb.from("recipe_components").insert(t.recipe_components.slice(i, i + 500));
+      if(error) throw new Error("recipe_components: " + error.message);
+    }
+    log(`recipe_components: ${t.recipe_components.length}`);
+    await upsertAll("work_orders", t.work_orders);
+    await verify();
+  }catch(err){
+    console.error(err);
+    document.getElementById("copy-result").innerHTML = `<p class="bad">Copy failed: ${escapeHtml(err.message || err)}</p><p>Nothing in Firestore was changed. Fix the problem and click Copy again.</p>`;
+  }finally{
+    btn.disabled = false;
+  }
+}
+
+async function verify(){
+  const t = prepared.tables;
+  const counts = {};
+  for(const k of Object.keys(t)){
+    counts[k] = (await fetchAll(k, k === "recipe_components" ? "id" : PK[k])).length;
+  }
+  const qty = (await fetchAll("entries", "qty")).reduce((s, r)=>s + r.qty, 0);
+  let allOk = qty === prepared.qtyTotal;
+  let html = `<table><tr><th>Table</th><th>From Firestore</th><th>Now in Supabase</th><th></th></tr>`;
+  Object.keys(t).forEach(k=>{
+    const ok = counts[k] === t[k].length;
+    if(!ok) allOk = false;
+    html += `<tr><td>${k}</td><td>${t[k].length}</td><td>${counts[k]}</td><td class="${ok ? "ok" : "bad"}">${ok ? "✓" : "✗"}</td></tr>`;
+  });
+  html += `<tr><td>total entry quantity</td><td>${prepared.qtyTotal}</td><td>${qty}</td><td class="${qty === prepared.qtyTotal ? "ok" : "bad"}">${qty === prepared.qtyTotal ? "✓" : "✗"}</td></tr></table>`;
+  html += allOk ? `<p class="ok">Everything matches.</p>` : `<p class="bad">Something doesn't match: see the ✗ rows. Supabase may have had other data in it before this copy.</p>`;
+  if(prepared.lastTicket > 0){
+    html += `<h2>Step 3: one line of SQL</h2>
+      <p>So new work orders continue from #${String(prepared.lastTicket + 1).padStart(6, "0")}, run this in Supabase (SQL Editor → New query → Run):</p>
+      <pre>select setval('public.work_order_ticket_seq', ${prepared.lastTicket});</pre>`;
+  }
+  document.getElementById("copy-result").innerHTML = html;
+}
+</script>
+</body>
+</html>
