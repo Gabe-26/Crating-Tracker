@@ -15,6 +15,18 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 - To run locally, run `python3 -m http.server 8000` in the repo root and open `http://localhost:8000`. It talks to the **live production database**: anything you create there is real and visible to the shop floor.
 - The lock-screen passcode is the password of a shared Supabase user, the "shop login" (`SHOP_EMAIL` in `index.html`). It is **not** in the code. To change it, the user edits that user's password in Supabase (Authentication → Users), or runs `update auth.users set encrypted_password = extensions.crypt('NEW', extensions.gen_salt('bf')) where email = '<SHOP_EMAIL>';` in the SQL Editor.
 
+## Deployment and current state
+
+- **Hosting:** GitHub Pages serves the `main` branch, so pushing to `main` puts changes live for the whole shop. Do the work on a branch and only push to `main` when the user says to. After a deploy, shop devices need a reload.
+- **Supabase project:** `https://kouxljwnncvsmckptubt.supabase.co` (the publishable key is in `index.html`; it's meant to be public). The user runs all SQL by hand in the dashboard's SQL Editor. Cloud sessions usually can't reach Supabase or github.io, so changes are verified with the tests and a local Postgres, then confirmed by the user on the live site.
+- **Shop login:** the user is `crating-shop@example.com`, auto-confirmed. It deliberately uses `example.com`, a reserved domain that never receives mail: a real address could receive "forgot password" links and give a stranger access. Don't change it to a real inbox the shop doesn't own.
+- **Started fresh in December 2026:** the Firestore migration found no data, and the starting lists came from `supabase/seed.sql`. Ticket numbers started at #000001.
+- **Open follow-ups** (confirm with the user before assuming they're done):
+  - In Supabase, `shop-login.sql` has been run, and both "Allow anonymous sign-ins" and "Allow new users to sign up" are off.
+  - Firestore rules are set to `allow write: if false;` so a stale old tab can't save there.
+  - A design check flagged one low-contrast text style in the CSS. Not looked into yet.
+  - Saving needs a connection. Offline entries aren't queued; they show an error.
+
 ## Tests
 
 The browser tests run the page in headless Chromium (Playwright). They use `page.route` to swap the CDN scripts for in-memory fakes, so they never touch the real databases:
