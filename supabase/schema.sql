@@ -1,9 +1,10 @@
 -- AII Crating Production Tracker — Supabase database setup
 -- Run once, on a fresh project, in the Supabase dashboard: SQL Editor → New query → paste → Run.
 --
--- Access model: every device signs in (anonymously, behind the app's passcode screen) and gets the
--- `authenticated` role. Signed-in devices can read and write everything; the public `anon` key on
--- its own can read nothing.
+-- Access model: the app's passcode is the password of one shared Supabase user (the "shop login",
+-- created under Authentication → Users). Only that kind of signed-in, non-anonymous user can read
+-- or write. The public key on its own, or an anonymous sign-in, can read nothing. In Authentication
+-- settings, "Allow new users to sign up" and "Allow anonymous sign-ins" must both be off.
 
 ------------------------------------------------------------------------------------------------
 -- Tables
@@ -153,7 +154,7 @@ end;
 $$;
 
 ------------------------------------------------------------------------------------------------
--- Access: signed-in devices only
+-- Access: the shop login only
 ------------------------------------------------------------------------------------------------
 
 do $$
@@ -165,8 +166,10 @@ begin
   loop
     execute format('alter table public.%I enable row level security', t);
     execute format(
-      'create policy "Signed-in devices have full access" on public.%I
-         for all to authenticated using (true) with check (true)', t);
+      'create policy "Shop login has full access" on public.%I
+         for all to authenticated
+         using ((select auth.jwt() ->> ''is_anonymous'')::boolean is not true)
+         with check ((select auth.jwt() ->> ''is_anonymous'')::boolean is not true)', t);
     execute format('grant select, insert, update, delete on public.%I to authenticated', t);
   end loop;
 end;

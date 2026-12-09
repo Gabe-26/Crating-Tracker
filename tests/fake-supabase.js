@@ -108,11 +108,26 @@
       return {data:n,error:null};
     }
   };
-  let session = null;
+  // Auth: one shop user whose password is window.__shopPassword (default "Crating2026"). The session
+  // is kept in sessionStorage so it survives a page reload, like the real client's localStorage.
+  const SHOP_PASSWORD = window.__shopPassword || 'Crating2026';
+  let session = JSON.parse(sessionStorage.getItem('fakeSession') || 'null');
+  if(!session && window.__initialSession) session = window.__initialSession;
+  const saveSession = ()=>sessionStorage.setItem('fakeSession', JSON.stringify(session));
+  const authListeners = [];
   const client = {
     from: builder,
     rpc: async (n,a)=>{ if(window.__failNext>0){ window.__failNext--; return err('NET','down'); } return rpcs[n](a); },
-    auth: { getSession: async()=>({data:{session}}), signInAnonymously: async()=>{ session={user:{id:'anon'}}; window.__signIns=(window.__signIns||0)+1; return {data:{session},error:null}; } },
+    auth: {
+      getSession: async()=>({data:{session}}),
+      signInWithPassword: async({email,password})=>{
+        window.__signIns=(window.__signIns||0)+1;
+        if(!email || password!==SHOP_PASSWORD) return {data:{session:null}, error:{status:400, message:'Invalid login credentials'}};
+        session={user:{id:'shop', email, is_anonymous:false}}; saveSession(); return {data:{session},error:null};
+      },
+      signOut: async()=>{ window.__signOuts=(window.__signOuts||0)+1; session=null; saveSession(); authListeners.forEach(cb=>setTimeout(()=>cb('SIGNED_OUT', null),0)); return {error:null}; },
+      onAuthStateChange: cb=>{ authListeners.push(cb); return {data:{subscription:{unsubscribe(){}}}}; }
+    },
     channel(){ const ch={handlers:[], on(type,f,cb){ ch.handlers.push({table:f.table,cb}); return ch; }, subscribe(cb){ channels.push(ch); setTimeout(()=>cb(window.__noRealtime?'CHANNEL_ERROR':'SUBSCRIBED'),10); return ch; } }; return ch; }
   };
   window.supabase = { createClient: ()=>client };

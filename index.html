@@ -571,20 +571,34 @@ const SUPABASE_URL = "https://kouxljwnncvsmckptubt.supabase.co";
 const SUPABASE_KEY = "sb_publishable_P9Y7MKi7YFaquoBipQ851A_UAOMt4uv";
 const sb = supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
 
-const APP_PASSCODE = "Crating2026";
-const UNLOCK_KEY = "aii_crating_unlocked";
+// The passcode is the password of one shared Supabase user, "the shop". Supabase checks it;
+// it isn't stored in this page. The database only lets that user read or write (see the
+// policies in supabase/schema.sql). Each browser stays signed in until it's signed out.
+const SHOP_EMAIL = "crating-shop@example.com";
 
-// Every device that loads the page and has this local flag skips straight past
-// the passcode screen. The flag itself grants no data access: the database only
-// allows reads/writes after an anonymous sign-in, which happens right after unlock.
-function checkPasscode(){
-  const val = document.getElementById("lock-passcode").value;
-  if(val === APP_PASSCODE){
-    try{ localStorage.setItem(UNLOCK_KEY, "1"); }catch(e){}
-    document.getElementById("lock-error").style.display = "none";
+let checkingPasscode = false;
+async function checkPasscode(){
+  if(checkingPasscode) return;
+  const input = document.getElementById("lock-passcode");
+  const errorEl = document.getElementById("lock-error");
+  if(!input.value){ input.focus(); return; }
+  checkingPasscode = true;
+  errorEl.style.display = "none";
+  try{
+    const { error } = await sb.auth.signInWithPassword({ email: SHOP_EMAIL, password: input.value });
+    if(error){
+      console.error(error);
+      errorEl.textContent = (error.status === 400 || /invalid/i.test(error.message || ""))
+        ? "Incorrect passcode."
+        : "Couldn't connect — check your internet connection and try again.";
+      errorEl.style.display = "block";
+      input.select();
+      return;
+    }
+    input.value = "";
     unlockApp();
-  }else{
-    document.getElementById("lock-error").style.display = "block";
+  }finally{
+    checkingPasscode = false;
   }
 }
 
@@ -594,14 +608,17 @@ function unlockApp(){
   connect();
 }
 
-function initLockScreen(){
-  let unlocked = false;
-  try{ unlocked = localStorage.getItem(UNLOCK_KEY) === "1"; }catch(e){}
-  if(unlocked){
+async function initLockScreen(){
+  try{ localStorage.removeItem("aii_crating_unlocked"); }catch(e){}  // flag from the old passcode check
+  const { data: { session } } = await sb.auth.getSession();
+  if(session && !session.user.is_anonymous){
     unlockApp();
-  }else{
-    document.getElementById("lock-screen").style.display = "flex";
+    return;
   }
+  // An anonymous sign-in left over from before the shop login: it no longer has access.
+  if(session) await sb.auth.signOut();
+  document.getElementById("lock-screen").style.display = "flex";
+  document.getElementById("lock-passcode").focus();
 }
 
 function isPanelActive(name){
@@ -777,17 +794,10 @@ function showConnectionError(err){
 let liveConnected = false;
 
 async function connect(){
-  try{
-    // The sign-in is remembered by the browser, so a device signs in only once.
-    const { data: { session } } = await sb.auth.getSession();
-    if(!session){
-      const { error } = await sb.auth.signInAnonymously();
-      if(error) throw error;
-    }
-  }catch(err){
-    showConnectionError(err);
-    return;
-  }
+  // If this browser gets signed out (e.g. the passcode was changed), go back to the lock screen.
+  sb.auth.onAuthStateChange(event=>{
+    if(event === "SIGNED_OUT") location.reload();
+  });
 
   let channel = sb.channel("crating-tracker");
   TABLE_NAMES.forEach(t=>{

@@ -13,7 +13,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 - The backend is **Supabase** (Postgres). `supabase/schema.sql` holds the schema, row-level security, database functions and realtime publication; it was run once by hand in the Supabase SQL Editor. Any schema change must be written as SQL for the user to run there, and `schema.sql` updated to match.
 - The app used Firebase/Firestore until December 2026. A one-time migration page (`migrate.html`, now deleted but still in git history) found no data to copy, so the shop started fresh in Supabase. `supabase/seed.sql` loads the starting employee and material lists. The old Firestore project, `wood-crating-tracker`, is no longer used, but its data was never deleted.
 - To run locally, run `python3 -m http.server 8000` in the repo root and open `http://localhost:8000`. It talks to the **live production database**: anything you create there is real and visible to the shop floor.
-- The lock-screen passcode is the `APP_PASSCODE` constant. The unlock flag is stored in localStorage (`aii_crating_unlocked`).
+- The lock-screen passcode is the password of a shared Supabase user, the "shop login" (`SHOP_EMAIL` in `index.html`). It is **not** in the code. To change it, the user edits that user's password in Supabase (Authentication → Users), or runs `update auth.users set encrypted_password = extensions.crypt('NEW', extensions.gen_salt('bf')) where email = '<SHOP_EMAIL>';` in the SQL Editor.
 
 ## Tests
 
@@ -22,13 +22,14 @@ The browser tests run the page in headless Chromium (Playwright). They use `page
 ```bash
 node tests/app.test.js          # every save path, live updates, paging, failures (prints JSON checks; all should be true)
 node tests/no-realtime.test.js  # the app still opens (after ~8s) when live updates can't connect
+node tests/login.test.js        # lock screen: wrong/right passcode, staying signed in, old anonymous sessions
 ```
 
 `tests/fake-supabase.js` imitates the parts of supabase-js the app uses:
 - `from().select/insert/update/delete/upsert` with `eq/gte/order/range/select`
 - `rpc`
 - `channel().on('postgres_changes').subscribe`
-- `auth.getSession/signInAnonymously`
+- `auth.getSession/signInWithPassword/signOut/onAuthStateChange` (the shop password is `window.__shopPassword`, default `Crating2026`)
 
 It also reproduces error codes 23505, 23503 and P0001, and sends realtime events. The fake re-implements both database functions in JS, so if you change them in `schema.sql`, update the fake too.
 
@@ -38,7 +39,7 @@ You can check the SQL itself against a throwaway local Postgres 16 (`/usr/lib/po
 
 ### Data layer (Supabase)
 - **Tables:** `descriptions`, `materials`, `employees`, `entries`, `recipe_components` and `work_orders`, one row per item. Ticket numbers come from the sequence `work_order_ticket_seq`, which is the column default of `work_orders.ticket_no`.
-- **Access:** after the passcode screen, each browser signs in anonymously once (`sb.auth.signInAnonymously()`); the session persists. Row-level security gives the `authenticated` role full access and gives `anon` nothing.
+- **Access:** the lock screen calls `sb.auth.signInWithPassword({email: SHOP_EMAIL, password: <typed passcode>})`. The session persists in the browser, so each device enters the passcode once. If the browser is signed out, the app reloads to the lock screen. Row-level security only lets in signed-in users who aren't anonymous (`auth.jwt() ->> 'is_anonymous'`); `anon` and anonymous sign-ins see nothing. In Supabase's Authentication settings, "Allow new users to sign up" and "Allow anonymous sign-ins" are both off, so the shop login is the only way in. `supabase/shop-login.sql` is the change that switched an existing project from anonymous access to this.
 - **Globals:** the rest of the UI only reads plain globals: `entries`, `materials`, `descriptions`, `employees`, `recipes` and `workOrders`, in camelCase shapes (see Data model). The `TABLES` config gives each table:
   - its primary key
   - `rebuild(rows)`, which converts rows into the global
