@@ -675,8 +675,10 @@ function initLockScreen(){
 // each so we only reveal the app once all four have arrived at least once.
 const firstLoadDone = { entries:false, materials:false, descriptions:false, employees:false, recipes:false, workorders:false };
 
+let appRevealed = false;
 function checkFirstLoadComplete(){
-  if(Object.values(firstLoadDone).every(Boolean)){
+  if(!appRevealed && Object.values(firstLoadDone).every(Boolean)){
+    appRevealed = true;
     document.getElementById("sync-loading").style.display = "none";
     document.getElementById("app-shell").style.display = "block";
     initForm();
@@ -684,105 +686,150 @@ function checkFirstLoadComplete(){
   }
 }
 
+function isPanelActive(name){
+  return document.getElementById("panel-" + name).classList.contains("active");
+}
+
+function clone(v){ return JSON.parse(JSON.stringify(v)); }
+
+// One entry per Firestore document in `appdata`: what to seed it with if it's missing,
+// how to read/write the matching in-memory global, and what to re-render when it changes.
+const DATASETS = {
+  entries: {
+    label: "entries",
+    seed: ()=>[],
+    get: ()=>entries, set: v=>{ entries = v; },
+    render(){
+      renderRecentEntries();
+      if(isPanelActive("dashboard")) renderDashboard();
+      if(isPanelActive("manage")) renderManageEmployees();
+    }
+  },
+  materials: {
+    label: "materials",
+    seed: ()=>clone(DEFAULT_MATERIALS),
+    get: ()=>materials, set: v=>{ materials = v; },
+    render(){
+      refreshFormOptions();
+      if(isPanelActive("manage")) renderManage();
+      if(isPanelActive("workorders")) refreshWorkOrderFormOptions();
+    }
+  },
+  descriptions: {
+    label: "descriptions",
+    seed: ()=>[...DEFAULT_DESCRIPTIONS],
+    get: ()=>descriptions, set: v=>{ descriptions = v; },
+    render(){}
+  },
+  employees: {
+    label: "employees",
+    seed: ()=>[...DEFAULT_EMPLOYEES],
+    get: ()=>employees, set: v=>{ employees = v; },
+    render(){
+      refreshFormOptions();
+      if(isPanelActive("manage")) renderManage();
+      if(isPanelActive("workorders")) refreshWorkOrderFormOptions();
+    }
+  },
+  recipes: {
+    label: "recipes",
+    seed: ()=>({}),
+    get: ()=>recipes, set: v=>{ recipes = v; },
+    render(){
+      if(isPanelActive("manage")) renderRecipeEditor();
+      if(isPanelActive("workorders")) updateWorkOrderComponentsPreview();
+    }
+  },
+  workorders: {
+    label: "work orders",
+    seed: ()=>[],
+    get: ()=>workOrders, set: v=>{ workOrders = v; },
+    render(){
+      if(isPanelActive("workorders")){
+        renderOpenWorkOrders();
+        renderClosedWorkOrders();
+      }
+    }
+  }
+};
+
+// Last value confirmed by the cloud for each dataset — used to undo an optimistic
+// local change if saving it fails.
+const serverData = {};
+
 function attachFirestoreListeners(){
-  APPDATA.doc("entries").onSnapshot(doc=>{
-    if(doc.exists && doc.data().data){
-      entries = doc.data().data;
-    }else{
-      entries = [];
-      APPDATA.doc("entries").set({data: []});
-    }
-    firstLoadDone.entries = true;
-    checkFirstLoadComplete();
-    renderRecentEntries();
-    if(document.getElementById("panel-dashboard").classList.contains("active")) renderDashboard();
-  }, err=>{ console.error(err); showToast("Sync error loading entries."); });
-
-  APPDATA.doc("materials").onSnapshot(doc=>{
-    if(doc.exists && doc.data().data){
-      materials = doc.data().data;
-    }else{
-      materials = JSON.parse(JSON.stringify(DEFAULT_MATERIALS));
-      APPDATA.doc("materials").set({data: materials});
-    }
-    firstLoadDone.materials = true;
-    checkFirstLoadComplete();
-    refreshFormOptions();
-    if(document.getElementById("panel-manage").classList.contains("active")) renderManage();
-    if(document.getElementById("panel-workorders").classList.contains("active")) refreshWorkOrderFormOptions();
-  }, err=>{ console.error(err); showToast("Sync error loading materials."); });
-
-  APPDATA.doc("descriptions").onSnapshot(doc=>{
-    if(doc.exists && doc.data().data){
-      descriptions = doc.data().data;
-    }else{
-      descriptions = [...DEFAULT_DESCRIPTIONS];
-      APPDATA.doc("descriptions").set({data: descriptions});
-    }
-    firstLoadDone.descriptions = true;
-    checkFirstLoadComplete();
-  }, err=>{ console.error(err); showToast("Sync error loading descriptions."); });
-
-  APPDATA.doc("employees").onSnapshot(doc=>{
-    if(doc.exists && doc.data().data){
-      employees = doc.data().data;
-    }else{
-      employees = [...DEFAULT_EMPLOYEES];
-      APPDATA.doc("employees").set({data: employees});
-    }
-    firstLoadDone.employees = true;
-    checkFirstLoadComplete();
-    refreshFormOptions();
-    if(document.getElementById("panel-manage").classList.contains("active")) renderManage();
-    if(document.getElementById("panel-workorders").classList.contains("active")) refreshWorkOrderFormOptions();
-  }, err=>{ console.error(err); showToast("Sync error loading employees."); });
-
-  APPDATA.doc("recipes").onSnapshot(doc=>{
-    if(doc.exists && doc.data().data){
-      recipes = doc.data().data;
-    }else{
-      recipes = {};
-      APPDATA.doc("recipes").set({data: {}});
-    }
-    firstLoadDone.recipes = true;
-    checkFirstLoadComplete();
-    if(document.getElementById("panel-manage").classList.contains("active")) renderRecipeEditor();
-    if(document.getElementById("panel-workorders").classList.contains("active")) updateWorkOrderComponentsPreview();
-  }, err=>{ console.error(err); showToast("Sync error loading recipes."); });
-
-  APPDATA.doc("workorders").onSnapshot(doc=>{
-    if(doc.exists && doc.data().data){
-      workOrders = doc.data().data;
-    }else{
-      workOrders = [];
-      APPDATA.doc("workorders").set({data: []});
-    }
-    firstLoadDone.workorders = true;
-    checkFirstLoadComplete();
-    if(document.getElementById("panel-workorders").classList.contains("active")){
-      renderOpenWorkOrders();
-      renderClosedWorkOrders();
-    }
-  }, err=>{ console.error(err); showToast("Sync error loading work orders."); });
+  Object.keys(DATASETS).forEach(key=>{
+    const ds = DATASETS[key];
+    APPDATA.doc(key).onSnapshot(doc=>{
+      if(doc.exists && doc.data().data){
+        ds.set(doc.data().data);
+      }else{
+        ds.set(ds.seed());
+        APPDATA.doc(key).set({data: ds.get()});
+      }
+      serverData[key] = clone(ds.get());
+      firstLoadDone[key] = true;
+      checkFirstLoadComplete();
+      ds.render();
+    }, err=>{ console.error(err); showToast(`Sync error loading ${ds.label}.`); });
+  });
 }
 
-function saveEntries(){
-  APPDATA.doc("entries").set({data: entries}).catch(err=>{ console.error(err); showToast("Failed to sync — check your connection."); });
-}
-function saveMaterials(){
-  APPDATA.doc("materials").set({data: materials}).catch(err=>{ console.error(err); showToast("Failed to sync — check your connection."); });
-}
-function saveDescriptions(){
-  APPDATA.doc("descriptions").set({data: descriptions}).catch(err=>{ console.error(err); showToast("Failed to sync — check your connection."); });
-}
-function saveEmployees(){
-  APPDATA.doc("employees").set({data: employees}).catch(err=>{ console.error(err); showToast("Failed to sync — check your connection."); });
-}
-function saveRecipes(){
-  APPDATA.doc("recipes").set({data: recipes}).catch(err=>{ console.error(err); showToast("Failed to sync — check your connection."); });
-}
-function saveWorkOrders(){
-  APPDATA.doc("workorders").set({data: workOrders}).catch(err=>{ console.error(err); showToast("Failed to sync — check your connection."); });
+/* ===================== SAVING (conflict-safe) ===================== */
+
+// Throw this from a change function to cancel the whole save and show `message` to the user,
+// e.g. when the thing being edited was already deleted/closed on another device.
+class CommitAbort extends Error {}
+
+// Saves a change to one or more datasets without overwriting other devices' changes.
+//
+// `changes` maps a dataset key (see DATASETS) to a function that takes the current value
+// and returns the new value. Each function runs:
+//   1. right away on this device's copy, so the screen updates instantly, then
+//   2. inside a Firestore transaction on the LATEST cloud copy, so anything another device
+//      saved in the meantime is kept. Firestore re-runs the transaction if another device
+//      writes at the same moment, so change functions must only depend on their argument
+//      and on values captured before calling commit() — never on the globals.
+// All datasets in one call are saved together (all or nothing).
+// Returns a promise of true (saved) / false (failed or aborted; local state is rolled back).
+function commit(changes, successMsg){
+  const keys = Object.keys(changes);
+
+  let localValues;
+  try{
+    localValues = keys.map(k=>changes[k](clone(DATASETS[k].get())));
+  }catch(err){
+    if(err instanceof CommitAbort){ showToast(err.message); return Promise.resolve(false); }
+    throw err;
+  }
+  keys.forEach((k,i)=>DATASETS[k].set(localValues[i]));
+
+  const refs = keys.map(k=>APPDATA.doc(k));
+  return db.runTransaction(tx=>
+    Promise.all(refs.map(r=>tx.get(r))).then(docs=>{
+      const newValues = docs.map((doc,i)=>{
+        const k = keys[i];
+        const current = (doc.exists && doc.data().data) || DATASETS[k].seed();
+        return changes[k](current);
+      });
+      refs.forEach((r,i)=>tx.set(r, {data: newValues[i]}));
+    })
+  ).then(()=>{
+    if(successMsg) showToast(successMsg);
+    return true;
+  }).catch(err=>{
+    if(err instanceof CommitAbort){
+      showToast(err.message);
+    }else{
+      console.error(err);
+      showToast("Failed to save — check your connection and try again.");
+    }
+    keys.forEach(k=>{
+      if(serverData[k] !== undefined) DATASETS[k].set(clone(serverData[k]));
+      DATASETS[k].render();
+    });
+    return false;
+  });
 }
 
 // Atomically hands out the next sequential ticket number (000001, 000002, ...)
@@ -828,15 +875,21 @@ function importLegacyLocalData(){
     + `New entries will be added to the cloud. This device's Materials, Descriptions, and Employees lists will REPLACE what's currently in the cloud. Continue?`;
   if(!confirm(confirmMsg)) return;
 
-  entries = entries.concat(newEntries);
-  saveEntries();
-  if(localMaterials){ materials = localMaterials; saveMaterials(); }
-  if(localDescriptions){ descriptions = localDescriptions; saveDescriptions(); }
-  if(localEmployees){ employees = localEmployees; saveEmployees(); }
+  const changes = {
+    entries: cur=>{
+      const ids = new Set(cur.map(e=>e.id));
+      return cur.concat(newEntries.filter(e=>!ids.has(e.id)));
+    }
+  };
+  if(localMaterials) changes.materials = ()=>localMaterials;
+  if(localDescriptions) changes.descriptions = ()=>localDescriptions;
+  if(localEmployees) changes.employees = ()=>localEmployees;
 
-  document.getElementById("legacy-import-summary").innerHTML =
-    `<strong>Imported ${newEntries.length} new entr${newEntries.length===1?'y':'ies'}</strong> and updated the catalog lists from this browser.`;
-  showToast("Local data imported to cloud.");
+  commit(changes, "Local data imported to cloud.").then(ok=>{
+    if(!ok) return;
+    document.getElementById("legacy-import-summary").innerHTML =
+      `<strong>Imported ${newEntries.length} new entr${newEntries.length===1?'y':'ies'}</strong> and updated the catalog lists from this browser.`;
+  });
 }
 
 /* ===================== LOOKUP HELPERS ===================== */
@@ -975,15 +1028,17 @@ function submitEntry(){
   };
 
   if(editingId){
-    const idx = entries.findIndex(e=>e.id === editingId);
-    if(idx > -1) entries[idx] = entry;
-    showToast("Entry updated.");
+    const id = editingId;
+    commit({entries: cur=>{
+      const idx = cur.findIndex(e=>e.id === id);
+      if(idx === -1) throw new CommitAbort("That entry was deleted on another device — your edit was not saved.");
+      cur[idx] = entry;
+      return cur;
+    }}, "Entry updated.");
   }else{
-    entries.push(entry);
-    showToast("Entry added.");
+    commit({entries: cur=>cur.concat([entry])}, "Entry added.");
   }
 
-  saveEntries();
   resetForm();
   renderRecentEntries();
 }
@@ -1018,10 +1073,8 @@ function editEntry(id){
 
 function deleteEntry(id){
   if(!confirm("Delete this entry? This cannot be undone.")) return;
-  entries = entries.filter(e=>e.id !== id);
-  saveEntries();
+  commit({entries: cur=>cur.filter(e=>e.id !== id)}, "Entry deleted.");
   renderRecentEntries();
-  showToast("Entry deleted.");
 }
 
 /* ===================== RECENT ENTRIES TABLE ===================== */
@@ -1185,6 +1238,7 @@ function handleCsvImport(event){
 
     let imported = 0, skipped = 0, miscFallback = 0;
     const skipReasons = [];
+    const newEntries = [];
 
     for(let i=1; i<rows.length; i++){
       const r = rows[i];
@@ -1217,14 +1271,14 @@ function handleCsvImport(event){
         miscFallback++;
       }
 
-      entries.push({
+      newEntries.push({
         id: Date.now() + "-" + Math.random().toString(36).slice(2,7) + "-" + i,
         date, employees: emps, material, description, qty
       });
       imported++;
     }
 
-    saveEntries();
+    commit({entries: cur=>cur.concat(newEntries)}, `${imported} entries imported.`);
     renderRecentEntries();
 
     let summary = `<strong>${imported} entries imported.</strong>`;
@@ -1740,11 +1794,9 @@ function createWorkOrder(){
       closeDate: null,
       closedEntryId: null
     };
-    workOrders.push(wo);
-    saveWorkOrders();
+    commit({workorders: cur=>cur.concat([wo])}, `Work Order #${ticketNo} created.`);
     resetWorkOrderForm();
     renderOpenWorkOrders();
-    showToast(`Work Order #${ticketNo} created.`);
   }).catch(err=>{
     console.error(err);
     showToast("Couldn't create ticket — check your connection and try again.");
@@ -1846,32 +1898,37 @@ function confirmCloseWorkOrder(){
     description: descriptionForMaterial(wo.itemCode) || wo.description || "",
     qty: closingQty
   };
-  entries.push(entry);
-  saveEntries();
+  const woId = wo.id;
+  const updates = {
+    status: "closed", qty: closingQty, closeDate, closedEntryId: entry.id,
+    employees: emps, dueDate: dueDate || null
+  };
 
-  wo.status = "closed";
-  wo.qty = closingQty;
-  wo.closeDate = closeDate;
-  wo.closedEntryId = entry.id;
-  wo.employees = emps;
-  wo.dueDate = dueDate || null;
-  saveWorkOrders();
+  // Closing the ticket and logging its production entry are saved together, and refused
+  // if another device already closed or deleted this ticket (prevents double-logging).
+  commit({
+    workorders: cur=>{
+      const w = cur.find(x=>x.id === woId);
+      if(!w) throw new CommitAbort("This work order was deleted on another device.");
+      if(w.status !== "open") throw new CommitAbort(`Work Order #${w.ticketNo} was already closed on another device.`);
+      Object.assign(w, updates);
+      return cur;
+    },
+    entries: cur=>cur.concat([entry])
+  }, `Work Order #${wo.ticketNo} closed out — logged to production.`);
 
   closeCloseoutModal();
   renderOpenWorkOrders();
   renderClosedWorkOrders();
   renderRecentEntries();
-  showToast(`Work Order #${wo.ticketNo} closed out — logged to production.`);
 }
 
 function deleteWorkOrder(id){
   const wo = workOrders.find(w=>w.id===id);
   if(!wo) return;
   if(!confirm(`Delete Work Order #${wo.ticketNo}? This cannot be undone.`)) return;
-  workOrders = workOrders.filter(w=>w.id!==id);
-  saveWorkOrders();
+  commit({workorders: cur=>cur.filter(w=>w.id!==id)}, "Work Order deleted.");
   renderOpenWorkOrders();
-  showToast("Work Order deleted.");
 }
 
 function printWorkOrder(id){
@@ -1954,13 +2011,15 @@ function renderManageMaterials(){
 
 function toggleWorkOrderFlag(encodedName, checked){
   const name = decodeURIComponent(encodedName);
-  const m = materials.find(x=>x.name === name);
-  if(!m) return;
-  m.requiresWorkOrder = checked;
-  saveMaterials();
+  if(!materials.some(x=>x.name === name)) return;
+  commit({materials: cur=>{
+    const m = cur.find(x=>x.name === name);
+    if(!m) throw new CommitAbort(`"${name}" was deleted on another device.`);
+    m.requiresWorkOrder = checked;
+    return cur;
+  }}, checked ? `"${name}" now requires a Work Order.` : `"${name}" no longer requires a Work Order.`);
   refreshFormOptions();
   renderRecipeMaterialSelect();
-  showToast(checked ? `"${name}" now requires a Work Order.` : `"${name}" no longer requires a Work Order.`);
 }
 
 function renderManageEmployees(){
@@ -1997,21 +2056,23 @@ function mergeEmployee(encodedName){
   const affected = entries.filter(e=>e.employees.includes(source)).length;
   if(!confirm(`Merge "${source}" into "${target}"? This will update ${affected} logged entr${affected===1?'y':'ies'} and remove "${source}" from the employee list. This cannot be undone.`)) return;
 
-  entries.forEach(e=>{
-    if(e.employees.includes(source)){
-      const updated = e.employees.map(n => n === source ? target : n);
-      // dedupe in case both source and target were already on the same entry
-      e.employees = [...new Set(updated)];
-    }
-  });
-  employees = employees.filter(e=>e !== source);
+  commit({
+    entries: cur=>{
+      cur.forEach(e=>{
+        if(e.employees.includes(source)){
+          const updated = e.employees.map(n => n === source ? target : n);
+          // dedupe in case both source and target were already on the same entry
+          e.employees = [...new Set(updated)];
+        }
+      });
+      return cur;
+    },
+    employees: cur=>cur.filter(e=>e !== source)
+  }, `Merged "${source}" into "${target}" (${affected} entr${affected===1?'y':'ies'} updated).`);
 
-  saveEntries();
-  saveEmployees();
   renderManageEmployees();
   renderRecentEntries();
   refreshFormOptions();
-  showToast(`Merged "${source}" into "${target}" (${affected} entr${affected===1?'y':'ies'} updated).`);
 }
 
 /* ===================== WORK ORDER RECIPES (Manage tab) ===================== */
@@ -2071,26 +2132,35 @@ function addRecipeComponent(){
   if(!itemCode){ showToast("Enter an Item Code."); return; }
   if(!qtyPerUnit || qtyPerUnit <= 0){ showToast("Enter a valid Qty per unit."); return; }
 
-  if(!recipes[material]) recipes[material] = [];
-  recipes[material].push({ itemCode, itemDescription, uom, qtyPerUnit });
-  saveRecipes();
+  const component = { itemCode, itemDescription, uom, qtyPerUnit };
+  commit({recipes: cur=>{
+    if(!cur[material]) cur[material] = [];
+    cur[material].push(component);
+    return cur;
+  }}, "Component added.");
 
   document.getElementById("r-new-item-code").value = "";
   document.getElementById("r-new-item-desc").value = "";
   document.getElementById("r-new-uom").value = "";
   document.getElementById("r-new-qty").value = "";
   renderRecipeEditor();
-  showToast("Component added.");
 }
 
 function deleteRecipeComponent(encodedMaterial, index){
   const material = decodeURIComponent(encodedMaterial);
-  if(!recipes[material]) return;
+  const target = (recipes[material] || [])[index];
+  if(!target) return;
   if(!confirm("Remove this component from the recipe?")) return;
-  recipes[material].splice(index, 1);
-  saveRecipes();
+  // Match by content, not position: another device may have changed the list since it was drawn.
+  const same = c=> c.itemCode === target.itemCode && c.itemDescription === target.itemDescription
+    && c.uom === target.uom && c.qtyPerUnit === target.qtyPerUnit;
+  commit({recipes: cur=>{
+    const list = cur[material] || [];
+    const i = list.findIndex(same);
+    if(i > -1) list.splice(i, 1);
+    return cur;
+  }}, "Component removed.");
   renderRecipeEditor();
-  showToast("Component removed.");
 }
 
 function addMaterial(){
@@ -2106,28 +2176,29 @@ function addMaterial(){
   // auto-create the description if it doesn't exist yet
   const existingDesc = descriptions.find(d=>d.toUpperCase() === desc);
   const finalDesc = existingDesc || desc;
+  const changes = {
+    materials: cur=>{
+      if(cur.some(m=>m.name.toUpperCase() === name)) throw new CommitAbort("That material already exists.");
+      return cur.concat([{name, description: finalDesc, requiresWorkOrder: false}]);
+    }
+  };
   if(!existingDesc){
-    descriptions.push(finalDesc);
-    saveDescriptions();
+    changes.descriptions = cur=> cur.some(d=>d.toUpperCase() === desc) ? cur : cur.concat([finalDesc]);
   }
+  commit(changes, existingDesc ? "Material added." : `Material added, new description "${finalDesc}" created.`);
 
-  materials.push({name, description: finalDesc, requiresWorkOrder: false});
-  saveMaterials();
   nameInput.value = "";
   descInput.value = "";
   renderManageMaterials();
   refreshFormOptions();
-  showToast(existingDesc ? "Material added." : `Material added, new description "${finalDesc}" created.`);
 }
 
 function deleteMaterial(encodedName){
   const name = decodeURIComponent(encodedName);
   if(!confirm(`Delete material "${name}"? Existing logged entries keep their data.`)) return;
-  materials = materials.filter(m=>m.name !== name);
-  saveMaterials();
+  commit({materials: cur=>cur.filter(m=>m.name !== name)}, "Material deleted.");
   renderManageMaterials();
   refreshFormOptions();
-  showToast("Material deleted.");
 }
 
 
@@ -2138,22 +2209,21 @@ function addEmployee(){
   const name = input.value.trim().toUpperCase();
   if(!name){ showToast("Enter an employee name."); return; }
   if(employees.some(e=>e.toUpperCase() === name)){ showToast("That employee already exists."); return; }
-  employees.push(name);
-  saveEmployees();
+  commit({employees: cur=>{
+    if(cur.some(e=>e.toUpperCase() === name)) throw new CommitAbort("That employee already exists.");
+    return cur.concat([name]);
+  }}, "Employee added.");
   input.value = "";
   renderManageEmployees();
   refreshFormOptions();
-  showToast("Employee added.");
 }
 
 function deleteEmployee(encodedName){
   const name = decodeURIComponent(encodedName);
   if(!confirm(`Remove "${name}" from the employee list? Past entries keep this name.`)) return;
-  employees = employees.filter(e=>e !== name);
-  saveEmployees();
+  commit({employees: cur=>cur.filter(e=>e !== name)}, "Employee removed.");
   renderManageEmployees();
   refreshFormOptions();
-  showToast("Employee removed.");
 }
 
 function refreshFormOptions(){
