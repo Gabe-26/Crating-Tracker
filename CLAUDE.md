@@ -11,7 +11,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 - The entire app is **one file, `index.html`**, with an inline `<style>` and an inline `<script>`. There is no build step and no package manager.
 - External dependencies load from CDNs in `<head>`: Chart.js 4.4.4 and supabase-js 2.120.0. supabase-js is the UMD build: its global is `supabase`, and the app's client is `sb`.
 - The backend is **Supabase** (Postgres). `supabase/schema.sql` holds the schema, row-level security, database functions and realtime publication; it was run once by hand in the Supabase SQL Editor. Any schema change must be written as SQL for the user to run there, and `schema.sql` updated to match.
-- The app used Firebase/Firestore until December 2026. The data was copied into Supabase once with a migration page, `migrate.html`, which was then deleted so nobody could rerun it over live data (it's in git history). The old Firestore project, `wood-crating-tracker`, is no longer used.
+- The app used Firebase/Firestore until December 2026. A one-time migration page (`migrate.html`, now deleted but still in git history) found no data to copy, so the shop started fresh in Supabase. `supabase/seed.sql` loads the starting employee and material lists. The old Firestore project, `wood-crating-tracker`, is no longer used, but its data was never deleted.
 - To run locally, run `python3 -m http.server 8000` in the repo root and open `http://localhost:8000`. It talks to the **live production database**: anything you create there is real and visible to the shop floor.
 - The lock-screen passcode is the `APP_PASSCODE` constant. The unlock flag is stored in localStorage (`aii_crating_unlocked`).
 
