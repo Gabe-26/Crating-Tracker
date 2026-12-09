@@ -4,53 +4,75 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## What this is
 
-**AII Crating Production Tracker** — an internal web app for Amendola Industries' crating/skid shop. Workers log daily production (date, employee(s), material, quantity); supervisors view a dashboard, issue printable Work Order "Crating Tickets", and manage the material/employee catalogs.
+**AII Crating Production Tracker** is an internal web app for Amendola Industries' crating and skid shop. Workers log daily production: date, employee(s), material and quantity. Supervisors use the dashboard, issue printable Work Order "Crating Tickets", and manage the material and employee lists.
 
 ## Structure and workflow
 
-- The entire app is **one file: `index.html`** (inline `<style>` + inline `<script>`, ~2200 lines). There is no build step, no package manager, no tests, no linter.
-- External deps load from CDNs in `<head>`: Chart.js 4.4.4 and the Firebase 10.12.2 **compat** SDKs (app, auth, firestore) — use the `firebase.*` namespaced API, not modular imports.
-- To run locally: `python3 -m http.server 8000` in the repo root and open `http://localhost:8000`. It talks to the **live production Firestore** — any data you create while testing is real and visible to the shop floor. Don't write test data without cleaning it up, and never trigger default-seeding or bulk imports against prod casually.
-- Passcode for the lock screen is the `APP_PASSCODE` constant. The unlock flag is stored in localStorage (`aii_crating_unlocked`).
-- History so far is mostly "Update index.html" commits made via the GitHub web UI; the file was originally uploaded as `crating_production_tracker (7).html`.
+- The entire app is **one file, `index.html`**, with an inline `<style>` and an inline `<script>`. There is no build step and no package manager.
+- External dependencies load from CDNs in `<head>`: Chart.js 4.4.4 and supabase-js 2.120.0. supabase-js is the UMD build: its global is `supabase`, and the app's client is `sb`.
+- The backend is **Supabase** (Postgres). `supabase/schema.sql` holds the schema, row-level security, database functions and realtime publication; it was run once by hand in the Supabase SQL Editor. Any schema change must be written as SQL for the user to run there, and `schema.sql` updated to match.
+- `migrate.html` is a one-time tool that copies the old Firestore data into Supabase. The app used Firebase/Firestore before; that project (`wood-crating-tracker`) is now only read by this page.
+- To run locally, run `python3 -m http.server 8000` in the repo root and open `http://localhost:8000`. It talks to the **live production database**: anything you create there is real and visible to the shop floor.
+- The lock-screen passcode is the `APP_PASSCODE` constant. The unlock flag is stored in localStorage (`aii_crating_unlocked`).
+
+## Tests
+
+The browser tests run the page in headless Chromium (Playwright). They use `page.route` to swap the CDN scripts for in-memory fakes, so they never touch the real databases:
+
+```bash
+node tests/app.test.js          # every save path, live updates, paging, failures (prints JSON checks; all should be true)
+node tests/migrate.test.js      # migrate.html on messy Firestore data, then loads the result in the app
+node tests/no-realtime.test.js  # the app still opens (after ~8s) when live updates can't connect
+```
+
+`tests/fake-supabase.js` imitates the parts of supabase-js the app uses:
+- `from().select/insert/update/delete/upsert` with `eq/gte/order/range/select`
+- `rpc`
+- `channel().on('postgres_changes').subscribe`
+- `auth.getSession/signInAnonymously`
+
+It also reproduces error codes 23505, 23503 and P0001, and sends realtime events. The fake re-implements both database functions in JS, so if you change them in `schema.sql`, update the fake too.
+
+You can check the SQL itself against a throwaway local Postgres 16 (`/usr/lib/postgresql/16/bin`). First create stand-in roles `anon` and `authenticated` and a `supabase_realtime` publication.
 
 ## Architecture
 
-### Data layer (Firestore)
-- All data lives in the single collection `appdata`. Each document is shaped `{ data: <array|object> }`:
-  - One document each for `materials`, `descriptions`, `employees`, `recipes` and `workorders`, plus `ticketCounter` (`{next}`).
-  - **Production entries are split into one document per calendar month:** `entries-YYYY-MM`, plus `entries-undated` for entries with a bad date. `entryDocKey(date)` gives an entry's document. `entryMonths` holds the per-month arrays, and the flat `entries` global is rebuilt from it (`rebuildEntries()`). The rest of the UI only reads `entries`.
-  - Month documents are loaded with one query on the document-ID range `"entries-"` ≤ id < `"entries."`. **Don't name any other document with the `entries-` prefix**, or it will be loaded as a month.
-  - The old single `appdata/entries` document is legacy. `sweepLegacyEntries()` moves anything found in it into the month documents and empties it, which also catches saves from devices still running the old page. The first sweep keeps an untouched copy in `legacyEntriesBackup`.
-- The `DATASETS` table (everything except entries) maps each doc key to its in-memory global (`get`/`set`), its default `seed`, and a `render()` that redraws whatever depends on it. On unlock the app signs in anonymously, then `attachFirestoreListeners()` puts an `onSnapshot` on every key in `DATASETS`. It updates the global and `serverData[key]` (the last state the cloud confirmed), then calls `render()`. A missing doc is seeded.
-- The app shell is revealed once, after **every** key in `firstLoadDone` has loaded (`checkFirstLoadComplete`, guarded by `appRevealed`). Adding a dataset means a global, a `DATASETS` entry and a `firstLoadDone` key. `datasetFor(key)` resolves both `DATASETS` keys and month keys.
-- **All writes go through `commit({key: cur => newValue, ...}, successMsg)`. Never assign the globals and `.set()` a doc directly.** Several devices edit at once, so a whole-list overwrite would erase other devices' changes. `commit` applies each change function to the local copy right away, then reruns it inside a Firestore transaction on the latest cloud copy. Keys in one call save together, all or nothing. If the save fails, the local state rolls back to `serverData`.
-  - For entries, key changes by month document. `addEntriesChanges(list)` builds the changes for adding entries. Editing an entry's date into a different month must remove it from the old month and add it to the new one in the same commit (see `submitEntry`).
-  - Change functions may be rerun on retry. They must work only on their argument and on values captured beforehand, not on the globals. Find items by id or name, never by array position.
-  - `throw new CommitAbort("message")` inside a change function cancels the save and shows the message. Use it when the target was deleted or closed on another device (see `confirmCloseWorkOrder`).
-  - The success toast appears only after the cloud confirms the save. Callers still re-render right away, because the local copy is already updated.
-  - Transactions need a connection: an offline save fails and is rolled back. They aren't queued.
-- Ticket numbers come from their own transaction (`getNextTicketNumber()`, 6 digits with leading zeros).
-- For testing without touching production, load the page in Playwright and use `page.route` to replace the Firebase CDN scripts with an in-memory fake of `firebase.auth()` / `firestore()` that supports `collection().doc().onSnapshot/set`, `collection().where(...).where(...).onSnapshot` (document-ID range), `firebase.firestore.FieldPath.documentId()` and `runTransaction`.
-- Firestore security rules are not in this repo (configured in the Firebase console for project `wood-crating-tracker`); they rely on anonymous auth.
+### Data layer (Supabase)
+- **Tables:** `descriptions`, `materials`, `employees`, `entries`, `recipe_components` and `work_orders`, one row per item. Ticket numbers come from the sequence `work_order_ticket_seq`, which is the column default of `work_orders.ticket_no`.
+- **Access:** after the passcode screen, each browser signs in anonymously once (`sb.auth.signInAnonymously()`); the session persists. Row-level security gives the `authenticated` role full access and gives `anon` nothing.
+- **Globals:** the rest of the UI only reads plain globals: `entries`, `materials`, `descriptions`, `employees`, `recipes` and `workOrders`, in camelCase shapes (see Data model). The `TABLES` config gives each table:
+  - its primary key
+  - `rebuild(rows)`, which converts rows into the global
+  - `render()`, which redraws whatever depends on it
+- **Local copy:** `rowsByTable[table]` is a `Map(pk → row)` of the latest database rows. A load (`loadTables`, 1000 rows per request) replaces the whole map. Live updates and saves change single rows (`storeRows`, `dropRow`), then call `rebuildAndRender(table)`.
+- **Live sync:** one realtime channel subscribes to `postgres_changes` on every table. Each time the channel reaches `SUBSCRIBED` (first connect and every reconnect), the app reloads all tables, so changes made while disconnected aren't missed. Events that arrive during a load are held in `heldEvents` and replayed afterward. If realtime never connects, the app still loads after 8 seconds and tells the user live updates are off.
+- **Saving:** write with `sb` directly, wrapped in `run(request, {duplicate, failed})`. On error, `run` shows a toast and returns `null`:
+  - 23505 shows the duplicate message
+  - 23503 shows "removed on another device"
+  - P0001 shows the database function's own message
 
-### Data model
-- **entry**: `{id, date (YYYY-MM-DD), employees: [1–2 names], material, description, qty}`. IDs are `Date.now()-random`. It's stored in the month document for its `date`.
-- **material**: `{name, description, requiresWorkOrder}`. A material's `description` is a category from `descriptions`; the Entry form groups materials by it (optgroups) and auto-fills the description. `MISC` is a special material allowing free-text description.
-- Materials flagged `requiresWorkOrder` are **hidden from the Entry form** — they can only be logged by closing out a Work Order.
-- **recipes**: `{ [materialName]: [{itemCode, itemDescription, uom, qtyPerUnit}] }` — bill of components used to prefill a work order.
-- **workOrder**: `{id, ticketNo, itemCode, description, qty, workTicketDate, startDate, dueDate, employees, components:[{itemCode,itemDescription,uom,qtyActual}], status: "open"|"closed", createdAt, closeDate, closedEntryId}`. Employees and due date are collected at **close-out** (modal), not creation. Closing out creates a production `entry` and links it via `closedEntryId`.
+  On success, put the returned rows into the local copy so the screen updates without waiting for the realtime echo: use `.select()` on inserts and updates and pass the rows to `storeRows(table, data)`, or call `dropRow` after a delete. Update and delete by primary key. An update that returns 0 rows means another device deleted the row.
+- **All-or-nothing operations** live in the database as functions called with `sb.rpc`. `close_work_order` closes an open ticket and inserts its production entry, and refuses if the ticket is already closed. `merge_employee` moves all of one employee's entries to another name. Add new all-or-nothing operations the same way rather than chaining several client requests.
+- **Batches:** all rows sent in one insert or upsert must have the same keys. supabase-js fills missing keys with null instead of the column default.
+
+### Data model (shapes in the app)
+- **entry:** `{id, date (YYYY-MM-DD, or "" if unknown), employees: [names], material, description, qty, createdAt}`. Recent Entries sorts by date, then `createdAt`.
+- **material:** `{name, description, requiresWorkOrder}`. A material's `description` is a category from `descriptions`. The Entry form groups materials by it (optgroups) and fills in the description automatically. `MISC` is a special material that allows a free-text description.
+- Materials flagged `requiresWorkOrder` are **hidden from the Entry form**. They can only be logged by closing out a Work Order.
+- **recipes:** `{ [materialName]: [{id, itemCode, itemDescription, uom, qtyPerUnit}] }`, built from `recipe_components` rows. It's the list of components used to prefill a work order. Deleting a material also deletes its components.
+- **workOrder:** `{id, ticketNo, itemCode, description, qty, workTicketDate, startDate, dueDate, employees, components:[{itemCode,itemDescription,uom,qtyActual}], status: "open"|"closed", createdAt, closeDate, closedEntryId}`. Employees and due date are collected at **close-out** (in the modal), not at creation.
+- Entries store employee and material names as plain text, not foreign keys, so history survives deleting an employee or material.
 
 ### UI
-- Four tab panels (`panel-entry`, `panel-dashboard`, `panel-workorders`, `panel-manage`) toggled by `switchTab(name)`, which also triggers that tab's render. Rendering is imperative: functions build HTML strings and assign `innerHTML`; buttons use inline `onclick="fn('...')"`.
-- Always pass user-supplied strings through `escapeHtml()` for HTML and `attrSafe()` (URI-encodes) for values interpolated into inline `onclick`/ids; the handler then `decodeURIComponent`s them.
-- Dashboard: filters → `getFilteredEntries()` → summary cards, aggregate tables, and three Chart.js charts (by employee, material, daily) with switchable chart types and click-to-drilldown modals. Charts must be `destroyChart`'d before re-creating.
-- Theming via CSS custom properties on `:root` / `:root[data-theme="dark"]`; theme saved in localStorage (`aii_crating_theme`). Prefer variables over hard-coded colors.
-- Printing: `printWorkOrder()` fills `#ticket-print-area` and adds `body.printing-ticket`; `@media print` rules hide everything else. Elements with class `no-print` are hidden in print.
+- There are four tab panels (`panel-entry`, `panel-dashboard`, `panel-workorders`, `panel-manage`). `switchTab(name)` toggles them and triggers that tab's render. Rendering is imperative: functions build HTML strings and assign `innerHTML`, and buttons use inline `onclick="fn('...')"`.
+- Always pass user-supplied strings through `escapeHtml()` for HTML, and through `attrSafe()` (which URI-encodes) for values put into inline `onclick` handlers or ids. The handler then decodes them with `decodeURIComponent`.
+- `refreshFormOptions()` keeps the Entry form's current selections when the lists change on another device. Keep that behavior if you change it.
+- **Dashboard:** filters feed `getFilteredEntries()`, which feeds the summary cards, aggregate tables and three Chart.js charts (by employee, by material, daily). The charts have switchable chart types and open a detail modal when clicked. Call `destroyChart` on a chart before re-creating it.
+- **Theming** uses CSS custom properties on `:root` and `:root[data-theme="dark"]`. The theme is saved in localStorage (`aii_crating_theme`). Prefer the variables over hard-coded colors.
+- **Printing:** `printWorkOrder()` fills `#ticket-print-area` and adds the `body.printing-ticket` class; `@media print` rules hide everything else. Elements with the `no-print` class are hidden when printing.
 
 ### Manage tab utilities
-- Add/delete materials and employees, toggle "Work Order?" flag, edit recipes.
-- **Merge employee** rewrites all entries from one name to another (used to fix typos).
-- **CSV import** for legacy Notion exports (needs `EMPLOYEES`, `Date`, `QTY` columns; `MATERIAL*`/`DESCRIPTION` optional). Uses `EMPLOYEE_ALIASES` / `DESCRIPTION_ALIASES` and `parseLegacyDate` to normalize.
-- **Legacy local import** migrates pre-Firestore localStorage data (`LEGACY_*_KEY`) to the cloud; it replaces cloud catalog lists.
-- CSV export of the filtered dashboard data (`exportFilteredCsv`).
+- Add and delete materials and employees, toggle the "Work Order?" flag, and edit recipes.
+- **Merge employee** moves all entries from one name to another (used to fix typos), via `merge_employee`.
+- **CSV import** loads legacy Notion exports. It needs `EMPLOYEES`, `Date` and `QTY` columns; `MATERIAL*` and `DESCRIPTION` are optional. It normalizes names with `EMPLOYEE_ALIASES` and `DESCRIPTION_ALIASES` and dates with `parseLegacyDate`, and saves with `insertInChunks`.
+- **CSV export** downloads the filtered dashboard data (`exportFilteredCsv`).

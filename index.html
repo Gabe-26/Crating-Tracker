@@ -5,9 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>AII Crating Production Tracker</title>
 <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.4/dist/chart.umd.min.js"></script>
-<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
-<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
-<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.120.0/dist/umd/supabase.js"></script>
 <style>
   :root{
     --bg: #f2f0ec;
@@ -441,13 +439,6 @@
   <section id="panel-manage" class="panel">
 
     <div class="card">
-      <h2>Import From This Browser</h2>
-      <p class="muted">One-time step: pulls in whatever was saved locally on this device before the cloud database was set up, and uploads it here. New entries are added without duplicating anything already in the cloud. Safe to run more than once.</p>
-      <button class="btn primary" onclick="importLegacyLocalData()">Import Local Data to Cloud</button>
-      <div id="legacy-import-summary" class="import-summary"></div>
-    </div>
-
-    <div class="card">
       <h2>Materials</h2>
       <p class="muted">Every material is tied to one description. Picking that material on the Entry tab auto-fills its description. Check "Work Order?" for materials that should be logged via the Work Orders tab instead of a simple entry.</p>
       <div id="manage-materials-wrap"></div>
@@ -543,47 +534,6 @@
 
 const MISC = "MISC";
 
-const DEFAULT_DESCRIPTIONS = [
-  "FOR FENCES AND GATE","FOR SMALL ITEMS","CRATING","FOR DISTRIBUTION",
-  "4' SKIDS","5' SKIDS","FOR 72\" GATE SHOP SKID","FOR 80\" GATE SHOP SKID",
-  "FOR STOCK GATE", MISC
-];
-
-const DEFAULT_MATERIALS = [
-  {name:"4' NEW", description:"FOR FENCES AND GATE"},
-  {name:"5' NEW", description:"FOR FENCES AND GATE"},
-  {name:"6' NEW", description:"FOR FENCES AND GATE"},
-  {name:"4' REPAIR", description:"FOR FENCES AND GATE"},
-  {name:"5' REPAIR", description:"FOR FENCES AND GATE"},
-  {name:"6' REPAIR", description:"FOR FENCES AND GATE"},
-  {name:"ECONOMIC REPAIR", description:"FOR SMALL ITEMS"},
-  {name:"2 X 4 X 36\" DADO", description:"CRATING"},
-  {name:"1 X 6 X 58\"", description:"CRATING"},
-  {name:"1 X 6 X 70\"", description:"CRATING"},
-  {name:"2 X 4 X 48\" DADO", description:"FOR DISTRIBUTION"},
-  {name:"2 X 4 X 24\" DADO", description:"FOR DISTRIBUTION"},
-  {name:"2 X 3 X 53-1/2\"", description:"4' SKIDS"},
-  {name:"2 X 3 X 57-1/2\" DADO", description:"4' SKIDS"},
-  {name:"2 X 3 X 65-1/2\"", description:"4' SKIDS"},
-  {name:"2 X 3 X 69-1/2\" DADO", description:"5' SKIDS"},
-  {name:"2 X 3 X 42\"", description:"FOR 72\" GATE SHOP SKID"},
-  {name:"2 X 4 X 45\" DADO", description:"FOR 80\" GATE SHOP SKID"},
-  {name:"GATE SHOP SKID 72\"", description:"FOR STOCK GATE"},
-  {name:"GATE SHOP SKIDS 80\"", description:"FOR STOCK GATE"}
-];
-
-const DEFAULT_EMPLOYEES = [
-  "ANTONIO","ARTURO","BENNY","DAVID","GABRIEL","GUZMAN","JAIRO",
-  "JENDY","JOSE","JOSE LUIS","JUAN","NICOLAS","PABLO","VALENTIN"
-];
-
-// These are the OLD localStorage keys from before the cloud database existed.
-// They're only read once, by importLegacyLocalData(), to migrate a browser's saved data up to Firestore.
-const LEGACY_ENTRIES_KEY = "aii_crating_production_log";
-const LEGACY_MATERIALS_KEY = "aii_crating_materials_v2";
-const LEGACY_DESCRIPTIONS_KEY = "aii_crating_descriptions_v2";
-const LEGACY_EMPLOYEES_KEY = "aii_crating_employees_v2";
-
 // Known legacy typo/alias fixes seen in old Notion exports (used only during CSV import)
 const EMPLOYEE_ALIASES = {
   "ANTHONIO": "ANTONIO",
@@ -612,26 +562,20 @@ let editingId = null;
 let chartEmployee = null, chartMaterial = null, chartDaily = null;
 const THEME_KEY = "aii_crating_theme";
 
-/* ===================== FIREBASE / CLOUD STORAGE ===================== */
+/* ===================== SUPABASE (cloud database) ===================== */
 
-const firebaseConfig = {
-  apiKey: "AIzaSyCZd9A7JI3IHyTeGuh8F4Z-UI3OQnuff3Q",
-  authDomain: "wood-crating-tracker.firebaseapp.com",
-  projectId: "wood-crating-tracker",
-  storageBucket: "wood-crating-tracker.firebasestorage.app",
-  messagingSenderId: "160842123966",
-  appId: "1:160842123966:web:87b920195b1e5442be6cef"
-};
-firebase.initializeApp(firebaseConfig);
-const auth = firebase.auth();
-const db = firebase.firestore();
-const APPDATA = db.collection("appdata");
+// Both values are meant to be public: they identify the project. What protects the data is
+// row-level security in the database (see supabase/schema.sql): only signed-in devices can
+// read or write anything.
+const SUPABASE_URL = "https://kouxljwnncvsmckptubt.supabase.co";
+const SUPABASE_KEY = "sb_publishable_P9Y7MKi7YFaquoBipQ851A_UAOMt4uv";
+const sb = supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
 
 const APP_PASSCODE = "Crating2026";
 const UNLOCK_KEY = "aii_crating_unlocked";
 
 // Every device that loads the page and has this local flag skips straight past
-// the passcode screen. The flag itself grants no data access — Firestore only
+// the passcode screen. The flag itself grants no data access: the database only
 // allows reads/writes after an anonymous sign-in, which happens right after unlock.
 function checkPasscode(){
   const val = document.getElementById("lock-passcode").value;
@@ -647,42 +591,16 @@ function checkPasscode(){
 function unlockApp(){
   document.getElementById("lock-screen").style.display = "none";
   document.getElementById("sync-loading").style.display = "flex";
-  auth.signInAnonymously().then(attachFirestoreListeners).catch(err=>{
-    console.error(err);
-    document.querySelector("#sync-loading div:last-child").textContent =
-      "Connection error — check your internet connection and reload.";
-  });
+  connect();
 }
 
 function initLockScreen(){
   let unlocked = false;
   try{ unlocked = localStorage.getItem(UNLOCK_KEY) === "1"; }catch(e){}
   if(unlocked){
-    document.getElementById("lock-screen").style.display = "none";
-    document.getElementById("sync-loading").style.display = "flex";
-    auth.signInAnonymously().then(attachFirestoreListeners).catch(err=>{
-      console.error(err);
-      document.querySelector("#sync-loading div:last-child").textContent =
-        "Connection error — check your internet connection and reload.";
-    });
+    unlockApp();
   }else{
     document.getElementById("lock-screen").style.display = "flex";
-  }
-}
-
-// Firestore listeners keep entries/materials/descriptions/employees live-synced
-// across every device viewing the app. firstLoadDone tracks the initial fetch of
-// each so we only reveal the app once all four have arrived at least once.
-const firstLoadDone = { entries:false, legacyEntries:false, materials:false, descriptions:false, employees:false, recipes:false, workorders:false };
-
-let appRevealed = false;
-function checkFirstLoadComplete(){
-  if(!appRevealed && Object.values(firstLoadDone).every(Boolean)){
-    appRevealed = true;
-    document.getElementById("sync-loading").style.display = "none";
-    document.getElementById("app-shell").style.display = "block";
-    initForm();
-    renderRecentEntries();
   }
 }
 
@@ -690,50 +608,81 @@ function isPanelActive(name){
   return document.getElementById("panel-" + name).classList.contains("active");
 }
 
-function clone(v){ return JSON.parse(JSON.stringify(v)); }
+/* ---------- Tables: database rows -> the app's in-memory globals ---------- */
 
-// One entry per Firestore document in `appdata`: what to seed it with if it's missing,
-// how to read/write the matching in-memory global, and what to re-render when it changes.
-const DATASETS = {
-  materials: {
-    label: "materials",
-    seed: ()=>clone(DEFAULT_MATERIALS),
-    get: ()=>materials, set: v=>{ materials = v; },
-    render(){
-      refreshFormOptions();
-      if(isPanelActive("manage")) renderManage();
-      if(isPanelActive("workorders")) refreshWorkOrderFormOptions();
-    }
-  },
+const bySortOrder = (a,b)=> (a.sort_order - b.sort_order) || a.name.localeCompare(b.name);
+
+function renderEntriesViews(){
+  renderRecentEntries();
+  if(isPanelActive("dashboard")) renderDashboard();
+  if(isPanelActive("manage")) renderManageEmployees();
+}
+
+function renderCatalogViews(){
+  refreshFormOptions();
+  if(isPanelActive("manage")) renderManage();
+  if(isPanelActive("workorders")) refreshWorkOrderFormOptions();
+}
+
+// For each table: its primary key, how to rebuild the matching global from all its rows,
+// and what to redraw when it changes. The rest of the app only uses the globals.
+const TABLES = {
   descriptions: {
-    label: "descriptions",
-    seed: ()=>[...DEFAULT_DESCRIPTIONS],
-    get: ()=>descriptions, set: v=>{ descriptions = v; },
-    render(){}
+    pk: "name",
+    rebuild(rows){ descriptions = rows.sort(bySortOrder).map(r=>r.name); },
+    render: renderCatalogViews
+  },
+  materials: {
+    pk: "name",
+    rebuild(rows){
+      materials = rows.sort(bySortOrder).map(r=>({
+        name: r.name, description: r.description, requiresWorkOrder: r.requires_work_order
+      }));
+    },
+    render: renderCatalogViews
   },
   employees: {
-    label: "employees",
-    seed: ()=>[...DEFAULT_EMPLOYEES],
-    get: ()=>employees, set: v=>{ employees = v; },
-    render(){
-      refreshFormOptions();
-      if(isPanelActive("manage")) renderManage();
-      if(isPanelActive("workorders")) refreshWorkOrderFormOptions();
-    }
+    pk: "name",
+    rebuild(rows){ employees = rows.map(r=>r.name).sort(); },
+    render: renderCatalogViews
   },
-  recipes: {
-    label: "recipes",
-    seed: ()=>({}),
-    get: ()=>recipes, set: v=>{ recipes = v; },
+  entries: {
+    pk: "id",
+    rebuild(rows){
+      entries = rows.map(r=>({
+        id: r.id, date: r.date || "", employees: r.employees, material: r.material,
+        description: r.description, qty: r.qty, createdAt: r.created_at
+      }));
+    },
+    render: renderEntriesViews
+  },
+  recipe_components: {
+    pk: "id",
+    rebuild(rows){
+      recipes = {};
+      rows.sort((a,b)=>a.id - b.id).forEach(r=>{
+        (recipes[r.material] = recipes[r.material] || []).push({
+          id: r.id, itemCode: r.item_code, itemDescription: r.item_description,
+          uom: r.uom, qtyPerUnit: Number(r.qty_per_unit)
+        });
+      });
+    },
     render(){
       if(isPanelActive("manage")) renderRecipeEditor();
       if(isPanelActive("workorders")) updateWorkOrderComponentsPreview();
     }
   },
-  workorders: {
-    label: "work orders",
-    seed: ()=>[],
-    get: ()=>workOrders, set: v=>{ workOrders = v; },
+  work_orders: {
+    pk: "id",
+    rebuild(rows){
+      workOrders = rows.map(r=>({
+        id: r.id, ticketNo: r.ticket_no, itemCode: r.item_code, description: r.description,
+        qty: r.qty, employees: r.employees || [], workTicketDate: r.work_ticket_date,
+        startDate: r.start_date, dueDate: r.due_date, components: r.components || [],
+        status: r.status, createdAt: r.created_at, closeDate: r.close_date,
+        closedEntryId: r.closed_entry_id
+      }));
+    },
     render(){
       if(isPanelActive("workorders")){
         renderOpenWorkOrders();
@@ -742,254 +691,173 @@ const DATASETS = {
     }
   }
 };
+const TABLE_NAMES = Object.keys(TABLES);
 
-/* ---------- Production entries: one document per calendar month ---------- */
-// Entries live in appdata/entries-YYYY-MM (e.g. "entries-2026-12"), each {data: [entry, ...]},
-// so no single document grows past Firestore's 1 MiB limit and loading the app costs one
-// read per month of history. `entries` (the flat array everything else uses) is rebuilt
-// from `entryMonths` whenever a month changes.
-const ENTRY_DOC_PREFIX = "entries-";
-let entryMonths = {};    // { "entries-2026-12": [entry, ...] }
+// The latest copy of every row, per table: Map(primary key -> row as the database returns it).
+const rowsByTable = {};
 
-function entryDocKey(date){
-  return ENTRY_DOC_PREFIX + (/^\d{4}-\d{2}/.test(date || "") ? date.slice(0,7) : "undated");
+function rebuildAndRender(table){
+  TABLES[table].rebuild([...rowsByTable[table].values()]);
+  TABLES[table].render();
 }
 
-function rebuildEntries(){
-  entries = [].concat(...Object.values(entryMonths));
+// Put rows the database just returned into the local copy (after a save, or a live update).
+function storeRows(table, rows){
+  const pk = TABLES[table].pk;
+  rows.forEach(r=>rowsByTable[table].set(r[pk], r));
+  rebuildAndRender(table);
 }
 
-function renderEntriesViews(){
-  renderRecentEntries();
-  if(isPanelActive("dashboard")) renderDashboard();
-  if(isPanelActive("manage")) renderManageEmployees();
+function dropRow(table, key){
+  rowsByTable[table].delete(key);
+  rebuildAndRender(table);
 }
 
-function entryMonthDataset(key){
-  return {
-    label: "entries",
-    seed: ()=>[],
-    get: ()=>entryMonths[key] || [],
-    set: v=>{ entryMonths[key] = v; rebuildEntries(); },
-    render: renderEntriesViews
-  };
-}
+/* ---------- Loading and live updates ---------- */
 
-// Looks up a dataset by Firestore doc key, including the per-month entry docs.
-function datasetFor(key){
-  if(DATASETS[key]) return DATASETS[key];
-  if(key.startsWith(ENTRY_DOC_PREFIX)) return entryMonthDataset(key);
-  throw new Error("Unknown dataset: " + key);
-}
-
-function groupEntriesByDoc(list){
-  const groups = {};
-  list.forEach(e=>{ const k = entryDocKey(e.date); (groups[k] = groups[k] || []).push(e); });
-  return groups;
-}
-
-// commit() changes that add these entries to their month docs (skipping ids already there).
-function addEntriesChanges(newEntries){
-  const changes = {};
-  const groups = groupEntriesByDoc(newEntries);
-  Object.keys(groups).forEach(k=>{
-    changes[k] = cur=>{
-      const ids = new Set(cur.map(e=>e.id));
-      return cur.concat(groups[k].filter(e=>{
-        if(ids.has(e.id)) return false;
-        ids.add(e.id);
-        return true;
-      }));
-    };
-  });
-  return changes;
-}
-
-// Before this layout, every entry lived in one appdata/entries document. Any entries found
-// there are moved into the month docs and the old document is emptied, in one transaction.
-// This runs whenever that document has entries, so it also catches entries saved by a device
-// still running the old version of the page.
-function sweepLegacyEntries(){
-  const legacyRef = APPDATA.doc("entries");
-  return db.runTransaction(tx=>tx.get(legacyRef).then(doc=>{
-    const legacy = (doc.exists && doc.data().data) || [];
-    if(legacy.length === 0) return 0;
-    const changes = addEntriesChanges(legacy);
-    const keys = Object.keys(changes);
-    const refs = keys.map(k=>APPDATA.doc(k));
-    // The first time this runs, keep an untouched copy of the old document as a safety net.
-    const backupRef = APPDATA.doc("legacyEntriesBackup");
-    return Promise.all([tx.get(backupRef)].concat(refs.map(r=>tx.get(r)))).then(([backup, ...docs])=>{
-      if(!backup.exists) tx.set(backupRef, {data: legacy, savedAt: new Date().toISOString()});
-      docs.forEach((d,i)=>{
-        const cur = (d.exists && d.data().data) || [];
-        tx.set(refs[i], {data: changes[keys[i]](cur)});
-      });
-      tx.set(legacyRef, {data: [], movedTo: "entries-YYYY-MM documents (one per month)"});
-      return legacy.length;
-    });
-  }));
-}
-
-function attachEntryListeners(){
-  const docId = firebase.firestore.FieldPath.documentId();
-  APPDATA.where(docId, ">=", ENTRY_DOC_PREFIX).where(docId, "<", "entries.").onSnapshot(snap=>{
-    entryMonths = {};
-    snap.docs.forEach(d=>{
-      entryMonths[d.id] = (d.data() && d.data().data) || [];
-      serverData[d.id] = clone(entryMonths[d.id]);
-    });
-    rebuildEntries();
-    firstLoadDone.entries = true;
-    checkFirstLoadComplete();
-    renderEntriesViews();
-  }, err=>{ console.error(err); showToast("Sync error loading entries."); });
-
-  APPDATA.doc("entries").onSnapshot(doc=>{
-    const legacy = (doc.exists && doc.data().data) || [];
-    const done = ()=>{ firstLoadDone.legacyEntries = true; checkFirstLoadComplete(); };
-    if(legacy.length === 0){ done(); return; }
-    sweepLegacyEntries().catch(err=>{
-      console.error(err);
-      showToast("Couldn't move older entries to the new format — reload to try again.");
-    }).then(done);
-  }, err=>{ console.error(err); showToast("Sync error loading entries."); });
-}
-
-// Last value confirmed by the cloud for each dataset — used to undo an optimistic
-// local change if saving it fails.
-const serverData = {};
-
-function attachFirestoreListeners(){
-  attachEntryListeners();
-  Object.keys(DATASETS).forEach(key=>{
-    const ds = DATASETS[key];
-    APPDATA.doc(key).onSnapshot(doc=>{
-      if(doc.exists && doc.data().data){
-        ds.set(doc.data().data);
-      }else{
-        ds.set(ds.seed());
-        APPDATA.doc(key).set({data: ds.get()});
-      }
-      serverData[key] = clone(ds.get());
-      firstLoadDone[key] = true;
-      checkFirstLoadComplete();
-      ds.render();
-    }, err=>{ console.error(err); showToast(`Sync error loading ${ds.label}.`); });
-  });
-}
-
-/* ===================== SAVING (conflict-safe) ===================== */
-
-// Throw this from a change function to cancel the whole save and show `message` to the user,
-// e.g. when the thing being edited was already deleted/closed on another device.
-class CommitAbort extends Error {}
-
-// Saves a change to one or more datasets without overwriting other devices' changes.
-//
-// `changes` maps a dataset key (see DATASETS / datasetFor) to a function that takes the current value
-// and returns the new value. Each function runs:
-//   1. right away on this device's copy, so the screen updates instantly, then
-//   2. inside a Firestore transaction on the LATEST cloud copy, so anything another device
-//      saved in the meantime is kept. Firestore re-runs the transaction if another device
-//      writes at the same moment, so change functions must only depend on their argument
-//      and on values captured before calling commit() — never on the globals.
-// All datasets in one call are saved together (all or nothing).
-// Returns a promise of true (saved) / false (failed or aborted; local state is rolled back).
-function commit(changes, successMsg){
-  const keys = Object.keys(changes);
-
-  let localValues;
-  try{
-    localValues = keys.map(k=>changes[k](clone(datasetFor(k).get())));
-  }catch(err){
-    if(err instanceof CommitAbort){ showToast(err.message); return Promise.resolve(false); }
-    throw err;
+// Reads a whole table. Supabase returns at most 1000 rows per request, so read in pages.
+async function fetchAll(table){
+  const PAGE = 1000;
+  const out = [];
+  for(let from = 0; ; from += PAGE){
+    const { data, error } = await sb.from(table).select("*").order(TABLES[table].pk).range(from, from + PAGE - 1);
+    if(error) throw error;
+    out.push(...data);
+    if(data.length < PAGE) return out;
   }
-  keys.forEach((k,i)=>datasetFor(k).set(localValues[i]));
+}
 
-  const refs = keys.map(k=>APPDATA.doc(k));
-  return db.runTransaction(tx=>
-    Promise.all(refs.map(r=>tx.get(r))).then(docs=>{
-      const newValues = docs.map((doc,i)=>{
-        const k = keys[i];
-        const current = (doc.exists && doc.data().data) || datasetFor(k).seed();
-        return changes[k](current);
-      });
-      refs.forEach((r,i)=>tx.set(r, {data: newValues[i]}));
-    })
-  ).then(()=>{
-    if(successMsg) showToast(successMsg);
-    return true;
-  }).catch(err=>{
-    if(err instanceof CommitAbort){
-      showToast(err.message);
-    }else{
-      console.error(err);
-      showToast("Failed to save — check your connection and try again.");
+// Live updates that arrive while a table is being (re)loaded are held here and applied after
+// the load finishes, so a change made during the load can't be lost.
+let loadsInFlight = 0;
+let heldEvents = [];
+
+function applyEvent(table, payload){
+  if(!rowsByTable[table]) return;  // not loaded yet: the load will include this change
+  const pk = TABLES[table].pk;
+  if(payload.eventType === "DELETE") rowsByTable[table].delete(payload.old[pk]);
+  else rowsByTable[table].set(payload.new[pk], payload.new);
+}
+
+function onLiveEvent(table, payload){
+  if(loadsInFlight > 0){ heldEvents.push([table, payload]); return; }
+  applyEvent(table, payload);
+  if(rowsByTable[table]) rebuildAndRender(table);
+}
+
+async function loadTables(tables){
+  loadsInFlight++;
+  try{
+    const results = await Promise.all(tables.map(fetchAll));
+    tables.forEach((t,i)=>{
+      rowsByTable[t] = new Map(results[i].map(r=>[r[TABLES[t].pk], r]));
+    });
+  }finally{
+    loadsInFlight--;
+  }
+  if(loadsInFlight === 0){
+    const held = heldEvents;
+    heldEvents = [];
+    held.forEach(([t,p])=>applyEvent(t, p));
+    if(TABLE_NAMES.every(t=>rowsByTable[t])) revealApp();
+    TABLE_NAMES.forEach(t=>{ if(rowsByTable[t]) rebuildAndRender(t); });
+  }
+}
+
+function showConnectionError(err){
+  console.error(err);
+  if(appRevealed){
+    showToast("Couldn't load the latest data — check your connection.");
+  }else{
+    document.querySelector("#sync-loading div:last-child").textContent =
+      "Connection error — check your internet connection and reload.";
+  }
+}
+
+let liveConnected = false;
+
+async function connect(){
+  try{
+    // The sign-in is remembered by the browser, so a device signs in only once.
+    const { data: { session } } = await sb.auth.getSession();
+    if(!session){
+      const { error } = await sb.auth.signInAnonymously();
+      if(error) throw error;
     }
-    keys.forEach(k=>{
-      const ds = datasetFor(k);
-      ds.set(serverData[k] !== undefined ? clone(serverData[k]) : ds.seed());
-      ds.render();
-    });
-    return false;
-  });
-}
-
-// Atomically hands out the next sequential ticket number (000001, 000002, ...)
-// so two devices creating tickets around the same time can't collide.
-function getNextTicketNumber(){
-  const counterRef = APPDATA.doc("ticketCounter");
-  return db.runTransaction(function(tx){
-    return tx.get(counterRef).then(function(doc){
-      let next = 1;
-      if(doc.exists && doc.data().next){ next = doc.data().next; }
-      tx.set(counterRef, {next: next + 1});
-      return String(next).padStart(6, "0");
-    });
-  });
-}
-
-// One-time migration: pulls whatever this specific browser had saved locally
-// (from before the cloud database existed) and uploads it to Firestore.
-function importLegacyLocalData(){
-  let localEntries = null, localMaterials = null, localDescriptions = null, localEmployees = null;
-  try{
-    localEntries = JSON.parse(localStorage.getItem(LEGACY_ENTRIES_KEY) || "null");
-    localMaterials = JSON.parse(localStorage.getItem(LEGACY_MATERIALS_KEY) || "null");
-    localDescriptions = JSON.parse(localStorage.getItem(LEGACY_DESCRIPTIONS_KEY) || "null");
-    localEmployees = JSON.parse(localStorage.getItem(LEGACY_EMPLOYEES_KEY) || "null");
-  }catch(e){
-    showToast("Couldn't read local data on this device.");
+  }catch(err){
+    showConnectionError(err);
     return;
   }
 
-  const hasAnything = (localEntries && localEntries.length) || localMaterials || localDescriptions || localEmployees;
-  if(!hasAnything){
-    document.getElementById("legacy-import-summary").innerHTML = '<span class="warn">No local data found on this browser to import.</span>';
-    return;
-  }
-
-  const existingIds = new Set(entries.map(e=>e.id));
-  const newEntries = (localEntries || []).filter(e => !existingIds.has(e.id));
-
-  const confirmMsg = `Found on this device: ${localEntries ? localEntries.length : 0} entries (${newEntries.length} new), `
-    + `${localMaterials ? localMaterials.length : 0} materials, ${localDescriptions ? localDescriptions.length : 0} descriptions, `
-    + `${localEmployees ? localEmployees.length : 0} employees.\n\n`
-    + `New entries will be added to the cloud. This device's Materials, Descriptions, and Employees lists will REPLACE what's currently in the cloud. Continue?`;
-  if(!confirm(confirmMsg)) return;
-
-  const changes = addEntriesChanges(newEntries);
-  if(localMaterials) changes.materials = ()=>localMaterials;
-  if(localDescriptions) changes.descriptions = ()=>localDescriptions;
-  if(localEmployees) changes.employees = ()=>localEmployees;
-
-  commit(changes, "Local data imported to cloud.").then(ok=>{
-    if(!ok) return;
-    document.getElementById("legacy-import-summary").innerHTML =
-      `<strong>Imported ${newEntries.length} new entr${newEntries.length===1?'y':'ies'}</strong> and updated the catalog lists from this browser.`;
+  let channel = sb.channel("crating-tracker");
+  TABLE_NAMES.forEach(t=>{
+    channel = channel.on("postgres_changes", { event: "*", schema: "public", table: t }, p=>onLiveEvent(t, p));
   });
+  channel.subscribe(status=>{
+    if(status === "SUBSCRIBED"){
+      // On first connect, and again after every reconnect (sleep, Wi-Fi drop), reload everything
+      // so nothing changed while this device was disconnected gets missed.
+      liveConnected = true;
+      loadTables(TABLE_NAMES).catch(showConnectionError);
+    }else if(status === "CHANNEL_ERROR" || status === "TIMED_OUT" || status === "CLOSED"){
+      liveConnected = false;
+    }
+  });
+
+  // If live updates can't connect, still load the data so the app is usable.
+  setTimeout(()=>{
+    if(!appRevealed && !liveConnected){
+      loadTables(TABLE_NAMES).then(()=>{
+        showToast("Live updates aren't connected — reload to see other devices' changes.");
+      }).catch(showConnectionError);
+    }
+  }, 8000);
+}
+
+let appRevealed = false;
+function revealApp(){
+  if(appRevealed) return;
+  appRevealed = true;
+  document.getElementById("sync-loading").style.display = "none";
+  document.getElementById("app-shell").style.display = "block";
+  initForm();
+}
+
+/* ---------- Saving ---------- */
+
+// Runs a Supabase request. On failure, shows a message and returns null; on success returns
+// the returned data (or true when the request returns none).
+async function run(request, messages){
+  messages = messages || {};
+  const { data, error } = await request;
+  if(error){
+    console.error(error);
+    let msg = messages.failed || "Couldn't save — check your connection and try again.";
+    if(error.code === "23505") msg = messages.duplicate || "That already exists.";
+    else if(error.code === "23503") msg = "Something this refers to was removed on another device — reload and try again.";
+    else if(error.code === "P0001") msg = error.message;  // raised on purpose by our database functions
+    showToast(msg);
+    return null;
+  }
+  return data === null || data === undefined ? true : data;
+}
+
+// Inserts many rows, 500 per request. Returns how many were saved and whether one failed.
+async function insertInChunks(table, rows){
+  let saved = 0;
+  for(let i = 0; i < rows.length; i += 500){
+    const data = await run(sb.from(table).insert(rows.slice(i, i + 500)).select());
+    if(!data) return { saved, failed: true };
+    storeRows(table, data);
+    saved += data.length;
+  }
+  return { saved, failed: false };
+}
+
+function nextSortOrder(table){
+  let max = 0;
+  rowsByTable[table].forEach(r=>{ if(r.sort_order > max) max = r.sort_order; });
+  return max + 1;
 }
 
 /* ===================== LOOKUP HELPERS ===================== */
@@ -1102,7 +970,9 @@ function switchTab(name){
 
 /* ===================== ENTRY SUBMISSION ===================== */
 
-function submitEntry(){
+let savingEntry = false;
+async function submitEntry(){
+  if(savingEntry) return;
   const date = document.getElementById("f-date").value;
   const emp1 = document.getElementById("f-emp1").value;
   const emp2 = document.getElementById("f-emp2").value;
@@ -1117,9 +987,7 @@ function submitEntry(){
   if(!qty || qty <= 0){ showToast("Please enter a valid quantity."); return; }
 
   const emps = emp2 && emp2 !== emp1 ? [emp1, emp2] : [emp1];
-
-  const entry = {
-    id: editingId || (Date.now() + "-" + Math.random().toString(36).slice(2,7)),
+  const row = {
     date,
     employees: emps,
     material,
@@ -1127,36 +995,28 @@ function submitEntry(){
     qty
   };
 
-  if(editingId){
-    const id = editingId;
-    const old = entries.find(e=>e.id === id);
-    const goneMsg = "That entry was deleted on another device — your edit was not saved.";
-    const gone = ()=>{ throw new CommitAbort(goneMsg); };
-    if(!old){ showToast(goneMsg); resetForm(); return; }
-    const oldKey = entryDocKey(old.date), newKey = entryDocKey(entry.date);
-    const changes = {};
-    if(oldKey === newKey){
-      changes[oldKey] = cur=>{
-        const idx = cur.findIndex(e=>e.id === id);
-        if(idx === -1) gone();
-        cur[idx] = entry;
-        return cur;
-      };
+  savingEntry = true;
+  try{
+    if(editingId){
+      const data = await run(sb.from("entries").update(row).eq("id", editingId).select());
+      if(!data) return;
+      if(data.length === 0){
+        showToast("That entry was deleted on another device — your edit was not saved.");
+        resetForm();
+        return;
+      }
+      storeRows("entries", data);
+      showToast("Entry updated.");
     }else{
-      // Date moved to another month: remove from the old month doc, add to the new one.
-      changes[oldKey] = cur=>{
-        if(!cur.some(e=>e.id === id)) gone();
-        return cur.filter(e=>e.id !== id);
-      };
-      changes[newKey] = cur=>cur.filter(e=>e.id !== id).concat([entry]);
+      const data = await run(sb.from("entries").insert(row).select());
+      if(!data) return;
+      storeRows("entries", data);
+      showToast("Entry added.");
     }
-    commit(changes, "Entry updated.");
-  }else{
-    commit(addEntriesChanges([entry]), "Entry added.");
+    resetForm();
+  }finally{
+    savingEntry = false;
   }
-
-  resetForm();
-  renderRecentEntries();
 }
 
 function resetForm(){
@@ -1187,19 +1047,19 @@ function editEntry(id){
   window.scrollTo({top:0, behavior:"smooth"});
 }
 
-function deleteEntry(id){
+async function deleteEntry(id){
   if(!confirm("Delete this entry? This cannot be undone.")) return;
-  const e = entries.find(x=>x.id === id);
-  if(!e) return;
-  commit({[entryDocKey(e.date)]: cur=>cur.filter(x=>x.id !== id)}, "Entry deleted.");
-  renderRecentEntries();
+  if(await run(sb.from("entries").delete().eq("id", id))){
+    dropRow("entries", id);
+    showToast("Entry deleted.");
+  }
 }
 
 /* ===================== RECENT ENTRIES TABLE ===================== */
 
 function renderRecentEntries(){
   const wrap = document.getElementById("recent-entries-wrap");
-  const sorted = [...entries].sort((a,b)=> (b.date + b.id).localeCompare(a.date + a.id));
+  const sorted = [...entries].sort((a,b)=> (b.date + (b.createdAt || "")).localeCompare(a.date + (a.createdAt || "")));
   const recent = sorted.slice(0, 25);
 
   if(recent.length === 0){
@@ -1336,7 +1196,7 @@ function handleCsvImport(event){
   const file = event.target.files[0];
   if(!file) return;
   const reader = new FileReader();
-  reader.onload = function(e){
+  reader.onload = async function(e){
     const rows = parseCsv(e.target.result);
     if(rows.length === 0){
       document.getElementById("import-summary").innerHTML = '<span class="warn">No rows found in file.</span>';
@@ -1389,15 +1249,18 @@ function handleCsvImport(event){
         miscFallback++;
       }
 
-      newEntries.push({
-        id: Date.now() + "-" + Math.random().toString(36).slice(2,7) + "-" + i,
-        date, employees: emps, material, description, qty
-      });
+      newEntries.push({ date, employees: emps, material, description, qty });
       imported++;
     }
 
-    commit(addEntriesChanges(newEntries), `${imported} entries imported.`);
-    renderRecentEntries();
+    const result = await insertInChunks("entries", newEntries);
+    event.target.value = "";
+    if(result.failed){
+      document.getElementById("import-summary").innerHTML =
+        `<span class="warn">Import stopped partway: ${result.saved} of ${imported} entries were saved. Check your connection; importing the same file again would duplicate the saved ones.</span>`;
+      return;
+    }
+    showToast(`${imported} entries imported.`);
 
     let summary = `<strong>${imported} entries imported.</strong>`;
     if(miscFallback > 0) summary += ` ${miscFallback} filed under MISC (material not recognized).`;
@@ -1877,7 +1740,9 @@ function resetWorkOrderForm(){
   updateWorkOrderComponentsPreview();
 }
 
-function createWorkOrder(){
+let creatingWorkOrder = false;
+async function createWorkOrder(){
+  if(creatingWorkOrder) return;
   const itemCode = document.getElementById("wo-item-code").value;
   const description = document.getElementById("wo-description").value.trim();
   const qty = parseInt(document.getElementById("wo-qty").value, 10);
@@ -1896,29 +1761,21 @@ function createWorkOrder(){
     return { itemCode: c.itemCode, itemDescription: c.itemDescription, uom: c.uom, qtyActual };
   });
 
+  creatingWorkOrder = true;
   showToast("Creating ticket…");
-  getNextTicketNumber().then(ticketNo=>{
-    const wo = {
-      id: Date.now() + "-" + Math.random().toString(36).slice(2,7),
-      ticketNo,
-      itemCode,
-      description,
-      qty,
-      employees: [],
-      workTicketDate, startDate, dueDate: null,
-      components,
-      status: "open",
-      createdAt: todayIso(),
-      closeDate: null,
-      closedEntryId: null
-    };
-    commit({workorders: cur=>cur.concat([wo])}, `Work Order #${ticketNo} created.`);
+  try{
+    // The database assigns the ticket number.
+    const data = await run(sb.from("work_orders").insert({
+      item_code: itemCode, description, qty, components,
+      work_ticket_date: workTicketDate, start_date: startDate || null, created_at: todayIso()
+    }).select(), { failed: "Couldn't create ticket — check your connection and try again." });
+    if(!data) return;
+    storeRows("work_orders", data);
+    showToast(`Work Order #${data[0].ticket_no} created.`);
     resetWorkOrderForm();
-    renderOpenWorkOrders();
-  }).catch(err=>{
-    console.error(err);
-    showToast("Couldn't create ticket — check your connection and try again.");
-  });
+  }finally{
+    creatingWorkOrder = false;
+  }
 }
 
 function renderOpenWorkOrders(){
@@ -1993,7 +1850,9 @@ function closeCloseoutModal(){
   closeoutTargetId = null;
 }
 
-function confirmCloseWorkOrder(){
+let closingWorkOrder = false;
+async function confirmCloseWorkOrder(){
+  if(closingWorkOrder) return;
   const wo = workOrders.find(w=>w.id===closeoutTargetId);
   if(!wo) return;
 
@@ -2006,46 +1865,34 @@ function confirmCloseWorkOrder(){
   if(!emp1){ showToast("Please pick an employee."); return; }
 
   const emps = emp2 && emp2 !== emp1 ? [emp1, emp2] : [emp1];
-  const closeDate = todayIso();
 
-  const entry = {
-    id: Date.now() + "-" + Math.random().toString(36).slice(2,7),
-    date: closeDate,
-    employees: emps,
-    material: wo.itemCode,
-    description: descriptionForMaterial(wo.itemCode) || wo.description || "",
-    qty: closingQty
-  };
-  const woId = wo.id;
-  const updates = {
-    status: "closed", qty: closingQty, closeDate, closedEntryId: entry.id,
-    employees: emps, dueDate: dueDate || null
-  };
-
-  // Closing the ticket and logging its production entry are saved together, and refused
+  // The database closes the ticket and logs its production entry in one step, and refuses
   // if another device already closed or deleted this ticket (prevents double-logging).
-  commit(Object.assign({
-    workorders: cur=>{
-      const w = cur.find(x=>x.id === woId);
-      if(!w) throw new CommitAbort("This work order was deleted on another device.");
-      if(w.status !== "open") throw new CommitAbort(`Work Order #${w.ticketNo} was already closed on another device.`);
-      Object.assign(w, updates);
-      return cur;
-    }
-  }, addEntriesChanges([entry])), `Work Order #${wo.ticketNo} closed out — logged to production.`);
-
-  closeCloseoutModal();
-  renderOpenWorkOrders();
-  renderClosedWorkOrders();
-  renderRecentEntries();
+  closingWorkOrder = true;
+  try{
+    const closed = await run(sb.rpc("close_work_order", {
+      p_id: wo.id, p_qty: closingQty, p_employees: emps,
+      p_due_date: dueDate || null, p_close_date: todayIso()
+    }));
+    closeCloseoutModal();
+    if(!closed) return;
+    storeRows("work_orders", [closed]);
+    const entry = await run(sb.from("entries").select("*").eq("id", closed.closed_entry_id));
+    if(entry) storeRows("entries", entry);
+    showToast(`Work Order #${wo.ticketNo} closed out — logged to production.`);
+  }finally{
+    closingWorkOrder = false;
+  }
 }
 
-function deleteWorkOrder(id){
+async function deleteWorkOrder(id){
   const wo = workOrders.find(w=>w.id===id);
   if(!wo) return;
   if(!confirm(`Delete Work Order #${wo.ticketNo}? This cannot be undone.`)) return;
-  commit({workorders: cur=>cur.filter(w=>w.id!==id)}, "Work Order deleted.");
-  renderOpenWorkOrders();
+  if(await run(sb.from("work_orders").delete().eq("id", id))){
+    dropRow("work_orders", id);
+    showToast("Work Order deleted.");
+  }
 }
 
 function printWorkOrder(id){
@@ -2126,17 +1973,13 @@ function renderManageMaterials(){
   });
 }
 
-function toggleWorkOrderFlag(encodedName, checked){
+async function toggleWorkOrderFlag(encodedName, checked){
   const name = decodeURIComponent(encodedName);
-  if(!materials.some(x=>x.name === name)) return;
-  commit({materials: cur=>{
-    const m = cur.find(x=>x.name === name);
-    if(!m) throw new CommitAbort(`"${name}" was deleted on another device.`);
-    m.requiresWorkOrder = checked;
-    return cur;
-  }}, checked ? `"${name}" now requires a Work Order.` : `"${name}" no longer requires a Work Order.`);
-  refreshFormOptions();
-  renderRecipeMaterialSelect();
+  const data = await run(sb.from("materials").update({ requires_work_order: checked }).eq("name", name).select());
+  if(!data){ renderManageMaterials(); return; }  // put the checkbox back
+  if(data.length === 0){ showToast(`"${name}" was deleted on another device.`); return; }
+  storeRows("materials", data);
+  showToast(checked ? `"${name}" now requires a Work Order.` : `"${name}" no longer requires a Work Order.`);
 }
 
 function renderManageEmployees(){
@@ -2163,7 +2006,7 @@ function renderManageEmployees(){
   wrap.innerHTML = html;
 }
 
-function mergeEmployee(encodedName){
+async function mergeEmployee(encodedName){
   const source = decodeURIComponent(encodedName);
   const select = document.getElementById(`merge-target-${encodedName}`);
   if(!select || !select.value){ showToast("No other employee to merge into."); return; }
@@ -2173,23 +2016,11 @@ function mergeEmployee(encodedName){
   const affected = entries.filter(e=>e.employees.includes(source)).length;
   if(!confirm(`Merge "${source}" into "${target}"? This will update ${affected} logged entr${affected===1?'y':'ies'} and remove "${source}" from the employee list. This cannot be undone.`)) return;
 
-  const renameIn = cur=>{
-    cur.forEach(e=>{
-      if(e.employees.includes(source)){
-        const updated = e.employees.map(n => n === source ? target : n);
-        // dedupe in case both source and target were already on the same entry
-        e.employees = [...new Set(updated)];
-      }
-    });
-    return cur;
-  };
-  const changes = { employees: cur=>cur.filter(e=>e !== source) };
-  entries.filter(e=>e.employees.includes(source)).forEach(e=>{ changes[entryDocKey(e.date)] = renameIn; });
-  commit(changes, `Merged "${source}" into "${target}" (${affected} entr${affected===1?'y':'ies'} updated).`);
-
-  renderManageEmployees();
-  renderRecentEntries();
-  refreshFormOptions();
+  // Done in the database in one step (see merge_employee in supabase/schema.sql).
+  const changed = await run(sb.rpc("merge_employee", { p_source: source, p_target: target }));
+  if(changed === null) return;
+  await loadTables(["entries", "employees"]).catch(showConnectionError);
+  showToast(`Merged "${source}" into "${target}" (${changed} entr${changed===1?'y':'ies'} updated).`);
 }
 
 /* ===================== WORK ORDER RECIPES (Manage tab) ===================== */
@@ -2223,20 +2054,20 @@ function renderRecipeEditor(){
   }
 
   let html = '<table><thead><tr><th>Item Code</th><th>Item Description</th><th>UOM</th><th class="qty-col">Qty / Unit</th><th>Actions</th></tr></thead><tbody>';
-  rows.forEach((c, i)=>{
+  rows.forEach(c=>{
     html += `<tr>
       <td>${escapeHtml(c.itemCode)}</td>
       <td>${escapeHtml(c.itemDescription)}</td>
       <td>${escapeHtml(c.uom)}</td>
       <td class="qty-col">${c.qtyPerUnit}</td>
-      <td><button class="btn danger small" onclick="deleteRecipeComponent('${attrSafe(material)}', ${i})">Delete</button></td>
+      <td><button class="btn danger small" onclick="deleteRecipeComponent(${Number(c.id)})">Delete</button></td>
     </tr>`;
   });
   html += '</tbody></table>';
   wrap.innerHTML = html;
 }
 
-function addRecipeComponent(){
+async function addRecipeComponent(){
   const select = document.getElementById("recipe-material-select");
   const material = select.value;
   if(!material){ showToast("Flag a material as \"Work Order?\" first."); return; }
@@ -2249,38 +2080,28 @@ function addRecipeComponent(){
   if(!itemCode){ showToast("Enter an Item Code."); return; }
   if(!qtyPerUnit || qtyPerUnit <= 0){ showToast("Enter a valid Qty per unit."); return; }
 
-  const component = { itemCode, itemDescription, uom, qtyPerUnit };
-  commit({recipes: cur=>{
-    if(!cur[material]) cur[material] = [];
-    cur[material].push(component);
-    return cur;
-  }}, "Component added.");
+  const data = await run(sb.from("recipe_components").insert({
+    material, item_code: itemCode, item_description: itemDescription, uom, qty_per_unit: qtyPerUnit
+  }).select());
+  if(!data) return;
+  storeRows("recipe_components", data);
+  showToast("Component added.");
 
   document.getElementById("r-new-item-code").value = "";
   document.getElementById("r-new-item-desc").value = "";
   document.getElementById("r-new-uom").value = "";
   document.getElementById("r-new-qty").value = "";
-  renderRecipeEditor();
 }
 
-function deleteRecipeComponent(encodedMaterial, index){
-  const material = decodeURIComponent(encodedMaterial);
-  const target = (recipes[material] || [])[index];
-  if(!target) return;
+async function deleteRecipeComponent(id){
   if(!confirm("Remove this component from the recipe?")) return;
-  // Match by content, not position: another device may have changed the list since it was drawn.
-  const same = c=> c.itemCode === target.itemCode && c.itemDescription === target.itemDescription
-    && c.uom === target.uom && c.qtyPerUnit === target.qtyPerUnit;
-  commit({recipes: cur=>{
-    const list = cur[material] || [];
-    const i = list.findIndex(same);
-    if(i > -1) list.splice(i, 1);
-    return cur;
-  }}, "Component removed.");
-  renderRecipeEditor();
+  if(await run(sb.from("recipe_components").delete().eq("id", id))){
+    dropRow("recipe_components", id);
+    showToast("Component removed.");
+  }
 }
 
-function addMaterial(){
+async function addMaterial(){
   const nameInput = document.getElementById("m-new-material");
   const descInput = document.getElementById("m-new-material-desc");
   const name = nameInput.value.trim().toUpperCase();
@@ -2293,61 +2114,73 @@ function addMaterial(){
   // auto-create the description if it doesn't exist yet
   const existingDesc = descriptions.find(d=>d.toUpperCase() === desc);
   const finalDesc = existingDesc || desc;
-  const changes = {
-    materials: cur=>{
-      if(cur.some(m=>m.name.toUpperCase() === name)) throw new CommitAbort("That material already exists.");
-      return cur.concat([{name, description: finalDesc, requiresWorkOrder: false}]);
-    }
-  };
   if(!existingDesc){
-    changes.descriptions = cur=> cur.some(d=>d.toUpperCase() === desc) ? cur : cur.concat([finalDesc]);
+    const d = await run(sb.from("descriptions")
+      .upsert({ name: finalDesc, sort_order: nextSortOrder("descriptions") }, { onConflict: "name", ignoreDuplicates: true })
+      .select());
+    if(!d) return;
+    storeRows("descriptions", d);
   }
-  commit(changes, existingDesc ? "Material added." : `Material added, new description "${finalDesc}" created.`);
 
+  const data = await run(sb.from("materials").insert({
+    name, description: finalDesc, requires_work_order: false, sort_order: nextSortOrder("materials")
+  }).select(), { duplicate: "That material already exists." });
+  if(!data) return;
+  storeRows("materials", data);
+  showToast(existingDesc ? "Material added." : `Material added, new description "${finalDesc}" created.`);
   nameInput.value = "";
   descInput.value = "";
-  renderManageMaterials();
-  refreshFormOptions();
 }
 
-function deleteMaterial(encodedName){
+async function deleteMaterial(encodedName){
   const name = decodeURIComponent(encodedName);
   if(!confirm(`Delete material "${name}"? Existing logged entries keep their data.`)) return;
-  commit({materials: cur=>cur.filter(m=>m.name !== name)}, "Material deleted.");
-  renderManageMaterials();
-  refreshFormOptions();
+  if(await run(sb.from("materials").delete().eq("name", name))){
+    // The database also removes this material's recipe components.
+    rowsByTable.recipe_components.forEach((r, id)=>{ if(r.material === name) rowsByTable.recipe_components.delete(id); });
+    rebuildAndRender("recipe_components");
+    dropRow("materials", name);
+    showToast("Material deleted.");
+  }
 }
 
 
 
 
-function addEmployee(){
+async function addEmployee(){
   const input = document.getElementById("m-new-employee");
   const name = input.value.trim().toUpperCase();
   if(!name){ showToast("Enter an employee name."); return; }
   if(employees.some(e=>e.toUpperCase() === name)){ showToast("That employee already exists."); return; }
-  commit({employees: cur=>{
-    if(cur.some(e=>e.toUpperCase() === name)) throw new CommitAbort("That employee already exists.");
-    return cur.concat([name]);
-  }}, "Employee added.");
+  const data = await run(sb.from("employees").insert({ name }).select(), { duplicate: "That employee already exists." });
+  if(!data) return;
+  storeRows("employees", data);
   input.value = "";
-  renderManageEmployees();
-  refreshFormOptions();
+  showToast("Employee added.");
 }
 
-function deleteEmployee(encodedName){
+async function deleteEmployee(encodedName){
   const name = decodeURIComponent(encodedName);
   if(!confirm(`Remove "${name}" from the employee list? Past entries keep this name.`)) return;
-  commit({employees: cur=>cur.filter(e=>e !== name)}, "Employee removed.");
-  renderManageEmployees();
-  refreshFormOptions();
+  if(await run(sb.from("employees").delete().eq("name", name))){
+    dropRow("employees", name);
+    showToast("Employee removed.");
+  }
 }
 
+// Rebuilds the Entry form's dropdowns after the lists change (possibly on another device),
+// keeping whatever the person had already picked.
 function refreshFormOptions(){
+  const ids = ["f-emp1", "f-emp2", "f-material"];
+  const prev = ids.map(id=>document.getElementById(id).value);
   populateSelect(document.getElementById("f-emp1"), employees, false);
   populateSelect(document.getElementById("f-emp2"), employees, true, "— None —");
   buildMaterialSelectOptions(document.getElementById("f-material"));
-  onMaterialChange();
+  ids.forEach((id, i)=>{
+    const el = document.getElementById(id);
+    if([...el.options].some(o=>o.value === prev[i])) el.value = prev[i];
+  });
+  if(document.getElementById("f-material").value !== prev[2]) onMaterialChange();
 }
 
 /* ===================== TOAST ===================== */
