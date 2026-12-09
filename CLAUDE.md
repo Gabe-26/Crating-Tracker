@@ -11,7 +11,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 - The entire app is **one file, `index.html`**, with an inline `<style>` and an inline `<script>`. There is no build step and no package manager.
 - External dependencies load from CDNs in `<head>`: Chart.js 4.4.4 and supabase-js 2.120.0. supabase-js is the UMD build: its global is `supabase`, and the app's client is `sb`.
 - The backend is **Supabase** (Postgres). `supabase/schema.sql` holds the schema, row-level security, database functions and realtime publication; it was run once by hand in the Supabase SQL Editor. Any schema change must be written as SQL for the user to run there, and `schema.sql` updated to match.
-- `migrate.html` is a one-time tool that copies the old Firestore data into Supabase. The app used Firebase/Firestore before; that project (`wood-crating-tracker`) is now only read by this page.
+- The app used Firebase/Firestore until December 2026. The data was copied into Supabase once with a migration page, `migrate.html`, which was then deleted so nobody could rerun it over live data (it's in git history). The old Firestore project, `wood-crating-tracker`, is no longer used.
 - To run locally, run `python3 -m http.server 8000` in the repo root and open `http://localhost:8000`. It talks to the **live production database**: anything you create there is real and visible to the shop floor.
 - The lock-screen passcode is the `APP_PASSCODE` constant. The unlock flag is stored in localStorage (`aii_crating_unlocked`).
 
@@ -21,7 +21,6 @@ The browser tests run the page in headless Chromium (Playwright). They use `page
 
 ```bash
 node tests/app.test.js          # every save path, live updates, paging, failures (prints JSON checks; all should be true)
-node tests/migrate.test.js      # migrate.html on messy Firestore data, then loads the result in the app
 node tests/no-realtime.test.js  # the app still opens (after ~8s) when live updates can't connect
 ```
 
