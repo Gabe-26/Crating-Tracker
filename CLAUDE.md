@@ -17,22 +17,25 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 ## Architecture
 
 ### Data layer (Firestore)
-- All data lives in the single collection `appdata`, **one document per dataset**, each shaped `{ data: <array|object> }`:
-  `entries`, `materials`, `descriptions`, `employees`, `recipes`, `workorders`, plus `ticketCounter` (`{next}`).
-- The `DATASETS` table maps each doc key to its in-memory global (`get`/`set`), its default `seed`, and a `render()` that redraws whatever depends on it. On unlock the app signs in anonymously, then `attachFirestoreListeners()` puts an `onSnapshot` on every key in `DATASETS`. It updates the global and `serverData[key]` (the last state the cloud confirmed), then calls `render()`. A missing doc is seeded.
-- The app shell is revealed once, after **every** key in `firstLoadDone` has loaded (`checkFirstLoadComplete`, guarded by `appRevealed`). Adding a dataset means a global, a `DATASETS` entry and a `firstLoadDone` key.
+- All data lives in the single collection `appdata`. Each document is shaped `{ data: <array|object> }`:
+  - One document each for `materials`, `descriptions`, `employees`, `recipes` and `workorders`, plus `ticketCounter` (`{next}`).
+  - **Production entries are split into one document per calendar month:** `entries-YYYY-MM`, plus `entries-undated` for entries with a bad date. `entryDocKey(date)` gives an entry's document. `entryMonths` holds the per-month arrays, and the flat `entries` global is rebuilt from it (`rebuildEntries()`). The rest of the UI only reads `entries`.
+  - Month documents are loaded with one query on the document-ID range `"entries-"` ≤ id < `"entries."`. **Don't name any other document with the `entries-` prefix**, or it will be loaded as a month.
+  - The old single `appdata/entries` document is legacy. `sweepLegacyEntries()` moves anything found in it into the month documents and empties it, which also catches saves from devices still running the old page. The first sweep keeps an untouched copy in `legacyEntriesBackup`.
+- The `DATASETS` table (everything except entries) maps each doc key to its in-memory global (`get`/`set`), its default `seed`, and a `render()` that redraws whatever depends on it. On unlock the app signs in anonymously, then `attachFirestoreListeners()` puts an `onSnapshot` on every key in `DATASETS`. It updates the global and `serverData[key]` (the last state the cloud confirmed), then calls `render()`. A missing doc is seeded.
+- The app shell is revealed once, after **every** key in `firstLoadDone` has loaded (`checkFirstLoadComplete`, guarded by `appRevealed`). Adding a dataset means a global, a `DATASETS` entry and a `firstLoadDone` key. `datasetFor(key)` resolves both `DATASETS` keys and month keys.
 - **All writes go through `commit({key: cur => newValue, ...}, successMsg)`. Never assign the globals and `.set()` a doc directly.** Several devices edit at once, so a whole-list overwrite would erase other devices' changes. `commit` applies each change function to the local copy right away, then reruns it inside a Firestore transaction on the latest cloud copy. Keys in one call save together, all or nothing. If the save fails, the local state rolls back to `serverData`.
+  - For entries, key changes by month document. `addEntriesChanges(list)` builds the changes for adding entries. Editing an entry's date into a different month must remove it from the old month and add it to the new one in the same commit (see `submitEntry`).
   - Change functions may be rerun on retry. They must work only on their argument and on values captured beforehand, not on the globals. Find items by id or name, never by array position.
   - `throw new CommitAbort("message")` inside a change function cancels the save and shows the message. Use it when the target was deleted or closed on another device (see `confirmCloseWorkOrder`).
   - The success toast appears only after the cloud confirms the save. Callers still re-render right away, because the local copy is already updated.
   - Transactions need a connection: an offline save fails and is rolled back. They aren't queued.
 - Ticket numbers come from their own transaction (`getNextTicketNumber()`, 6 digits with leading zeros).
-- Each dataset is a single Firestore document, and a document is capped at 1 MiB. The `entries` document grows forever, so it may eventually need splitting into one document per entry.
-- For testing without touching production, load the page in Playwright and use `page.route` to replace the Firebase CDN scripts with an in-memory fake of `firebase.auth()` / `firestore()` that supports `collection().doc().onSnapshot/set` and `runTransaction`.
+- For testing without touching production, load the page in Playwright and use `page.route` to replace the Firebase CDN scripts with an in-memory fake of `firebase.auth()` / `firestore()` that supports `collection().doc().onSnapshot/set`, `collection().where(...).where(...).onSnapshot` (document-ID range), `firebase.firestore.FieldPath.documentId()` and `runTransaction`.
 - Firestore security rules are not in this repo (configured in the Firebase console for project `wood-crating-tracker`); they rely on anonymous auth.
 
 ### Data model
-- **entry**: `{id, date (YYYY-MM-DD), employees: [1–2 names], material, description, qty}`. IDs are `Date.now()-random`.
+- **entry**: `{id, date (YYYY-MM-DD), employees: [1–2 names], material, description, qty}`. IDs are `Date.now()-random`. It's stored in the month document for its `date`.
 - **material**: `{name, description, requiresWorkOrder}`. A material's `description` is a category from `descriptions`; the Entry form groups materials by it (optgroups) and auto-fills the description. `MISC` is a special material allowing free-text description.
 - Materials flagged `requiresWorkOrder` are **hidden from the Entry form** — they can only be logged by closing out a Work Order.
 - **recipes**: `{ [materialName]: [{itemCode, itemDescription, uom, qtyPerUnit}] }` — bill of components used to prefill a work order.

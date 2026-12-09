@@ -673,7 +673,7 @@ function initLockScreen(){
 // Firestore listeners keep entries/materials/descriptions/employees live-synced
 // across every device viewing the app. firstLoadDone tracks the initial fetch of
 // each so we only reveal the app once all four have arrived at least once.
-const firstLoadDone = { entries:false, materials:false, descriptions:false, employees:false, recipes:false, workorders:false };
+const firstLoadDone = { entries:false, legacyEntries:false, materials:false, descriptions:false, employees:false, recipes:false, workorders:false };
 
 let appRevealed = false;
 function checkFirstLoadComplete(){
@@ -695,16 +695,6 @@ function clone(v){ return JSON.parse(JSON.stringify(v)); }
 // One entry per Firestore document in `appdata`: what to seed it with if it's missing,
 // how to read/write the matching in-memory global, and what to re-render when it changes.
 const DATASETS = {
-  entries: {
-    label: "entries",
-    seed: ()=>[],
-    get: ()=>entries, set: v=>{ entries = v; },
-    render(){
-      renderRecentEntries();
-      if(isPanelActive("dashboard")) renderDashboard();
-      if(isPanelActive("manage")) renderManageEmployees();
-    }
-  },
   materials: {
     label: "materials",
     seed: ()=>clone(DEFAULT_MATERIALS),
@@ -753,11 +743,125 @@ const DATASETS = {
   }
 };
 
+/* ---------- Production entries: one document per calendar month ---------- */
+// Entries live in appdata/entries-YYYY-MM (e.g. "entries-2026-12"), each {data: [entry, ...]},
+// so no single document grows past Firestore's 1 MiB limit and loading the app costs one
+// read per month of history. `entries` (the flat array everything else uses) is rebuilt
+// from `entryMonths` whenever a month changes.
+const ENTRY_DOC_PREFIX = "entries-";
+let entryMonths = {};    // { "entries-2026-12": [entry, ...] }
+
+function entryDocKey(date){
+  return ENTRY_DOC_PREFIX + (/^\d{4}-\d{2}/.test(date || "") ? date.slice(0,7) : "undated");
+}
+
+function rebuildEntries(){
+  entries = [].concat(...Object.values(entryMonths));
+}
+
+function renderEntriesViews(){
+  renderRecentEntries();
+  if(isPanelActive("dashboard")) renderDashboard();
+  if(isPanelActive("manage")) renderManageEmployees();
+}
+
+function entryMonthDataset(key){
+  return {
+    label: "entries",
+    seed: ()=>[],
+    get: ()=>entryMonths[key] || [],
+    set: v=>{ entryMonths[key] = v; rebuildEntries(); },
+    render: renderEntriesViews
+  };
+}
+
+// Looks up a dataset by Firestore doc key, including the per-month entry docs.
+function datasetFor(key){
+  if(DATASETS[key]) return DATASETS[key];
+  if(key.startsWith(ENTRY_DOC_PREFIX)) return entryMonthDataset(key);
+  throw new Error("Unknown dataset: " + key);
+}
+
+function groupEntriesByDoc(list){
+  const groups = {};
+  list.forEach(e=>{ const k = entryDocKey(e.date); (groups[k] = groups[k] || []).push(e); });
+  return groups;
+}
+
+// commit() changes that add these entries to their month docs (skipping ids already there).
+function addEntriesChanges(newEntries){
+  const changes = {};
+  const groups = groupEntriesByDoc(newEntries);
+  Object.keys(groups).forEach(k=>{
+    changes[k] = cur=>{
+      const ids = new Set(cur.map(e=>e.id));
+      return cur.concat(groups[k].filter(e=>{
+        if(ids.has(e.id)) return false;
+        ids.add(e.id);
+        return true;
+      }));
+    };
+  });
+  return changes;
+}
+
+// Before this layout, every entry lived in one appdata/entries document. Any entries found
+// there are moved into the month docs and the old document is emptied, in one transaction.
+// This runs whenever that document has entries, so it also catches entries saved by a device
+// still running the old version of the page.
+function sweepLegacyEntries(){
+  const legacyRef = APPDATA.doc("entries");
+  return db.runTransaction(tx=>tx.get(legacyRef).then(doc=>{
+    const legacy = (doc.exists && doc.data().data) || [];
+    if(legacy.length === 0) return 0;
+    const changes = addEntriesChanges(legacy);
+    const keys = Object.keys(changes);
+    const refs = keys.map(k=>APPDATA.doc(k));
+    // The first time this runs, keep an untouched copy of the old document as a safety net.
+    const backupRef = APPDATA.doc("legacyEntriesBackup");
+    return Promise.all([tx.get(backupRef)].concat(refs.map(r=>tx.get(r)))).then(([backup, ...docs])=>{
+      if(!backup.exists) tx.set(backupRef, {data: legacy, savedAt: new Date().toISOString()});
+      docs.forEach((d,i)=>{
+        const cur = (d.exists && d.data().data) || [];
+        tx.set(refs[i], {data: changes[keys[i]](cur)});
+      });
+      tx.set(legacyRef, {data: [], movedTo: "entries-YYYY-MM documents (one per month)"});
+      return legacy.length;
+    });
+  }));
+}
+
+function attachEntryListeners(){
+  const docId = firebase.firestore.FieldPath.documentId();
+  APPDATA.where(docId, ">=", ENTRY_DOC_PREFIX).where(docId, "<", "entries.").onSnapshot(snap=>{
+    entryMonths = {};
+    snap.docs.forEach(d=>{
+      entryMonths[d.id] = (d.data() && d.data().data) || [];
+      serverData[d.id] = clone(entryMonths[d.id]);
+    });
+    rebuildEntries();
+    firstLoadDone.entries = true;
+    checkFirstLoadComplete();
+    renderEntriesViews();
+  }, err=>{ console.error(err); showToast("Sync error loading entries."); });
+
+  APPDATA.doc("entries").onSnapshot(doc=>{
+    const legacy = (doc.exists && doc.data().data) || [];
+    const done = ()=>{ firstLoadDone.legacyEntries = true; checkFirstLoadComplete(); };
+    if(legacy.length === 0){ done(); return; }
+    sweepLegacyEntries().catch(err=>{
+      console.error(err);
+      showToast("Couldn't move older entries to the new format — reload to try again.");
+    }).then(done);
+  }, err=>{ console.error(err); showToast("Sync error loading entries."); });
+}
+
 // Last value confirmed by the cloud for each dataset — used to undo an optimistic
 // local change if saving it fails.
 const serverData = {};
 
 function attachFirestoreListeners(){
+  attachEntryListeners();
   Object.keys(DATASETS).forEach(key=>{
     const ds = DATASETS[key];
     APPDATA.doc(key).onSnapshot(doc=>{
@@ -783,7 +887,7 @@ class CommitAbort extends Error {}
 
 // Saves a change to one or more datasets without overwriting other devices' changes.
 //
-// `changes` maps a dataset key (see DATASETS) to a function that takes the current value
+// `changes` maps a dataset key (see DATASETS / datasetFor) to a function that takes the current value
 // and returns the new value. Each function runs:
 //   1. right away on this device's copy, so the screen updates instantly, then
 //   2. inside a Firestore transaction on the LATEST cloud copy, so anything another device
@@ -797,19 +901,19 @@ function commit(changes, successMsg){
 
   let localValues;
   try{
-    localValues = keys.map(k=>changes[k](clone(DATASETS[k].get())));
+    localValues = keys.map(k=>changes[k](clone(datasetFor(k).get())));
   }catch(err){
     if(err instanceof CommitAbort){ showToast(err.message); return Promise.resolve(false); }
     throw err;
   }
-  keys.forEach((k,i)=>DATASETS[k].set(localValues[i]));
+  keys.forEach((k,i)=>datasetFor(k).set(localValues[i]));
 
   const refs = keys.map(k=>APPDATA.doc(k));
   return db.runTransaction(tx=>
     Promise.all(refs.map(r=>tx.get(r))).then(docs=>{
       const newValues = docs.map((doc,i)=>{
         const k = keys[i];
-        const current = (doc.exists && doc.data().data) || DATASETS[k].seed();
+        const current = (doc.exists && doc.data().data) || datasetFor(k).seed();
         return changes[k](current);
       });
       refs.forEach((r,i)=>tx.set(r, {data: newValues[i]}));
@@ -825,8 +929,9 @@ function commit(changes, successMsg){
       showToast("Failed to save — check your connection and try again.");
     }
     keys.forEach(k=>{
-      if(serverData[k] !== undefined) DATASETS[k].set(clone(serverData[k]));
-      DATASETS[k].render();
+      const ds = datasetFor(k);
+      ds.set(serverData[k] !== undefined ? clone(serverData[k]) : ds.seed());
+      ds.render();
     });
     return false;
   });
@@ -875,12 +980,7 @@ function importLegacyLocalData(){
     + `New entries will be added to the cloud. This device's Materials, Descriptions, and Employees lists will REPLACE what's currently in the cloud. Continue?`;
   if(!confirm(confirmMsg)) return;
 
-  const changes = {
-    entries: cur=>{
-      const ids = new Set(cur.map(e=>e.id));
-      return cur.concat(newEntries.filter(e=>!ids.has(e.id)));
-    }
-  };
+  const changes = addEntriesChanges(newEntries);
   if(localMaterials) changes.materials = ()=>localMaterials;
   if(localDescriptions) changes.descriptions = ()=>localDescriptions;
   if(localEmployees) changes.employees = ()=>localEmployees;
@@ -1029,14 +1129,30 @@ function submitEntry(){
 
   if(editingId){
     const id = editingId;
-    commit({entries: cur=>{
-      const idx = cur.findIndex(e=>e.id === id);
-      if(idx === -1) throw new CommitAbort("That entry was deleted on another device — your edit was not saved.");
-      cur[idx] = entry;
-      return cur;
-    }}, "Entry updated.");
+    const old = entries.find(e=>e.id === id);
+    const goneMsg = "That entry was deleted on another device — your edit was not saved.";
+    const gone = ()=>{ throw new CommitAbort(goneMsg); };
+    if(!old){ showToast(goneMsg); resetForm(); return; }
+    const oldKey = entryDocKey(old.date), newKey = entryDocKey(entry.date);
+    const changes = {};
+    if(oldKey === newKey){
+      changes[oldKey] = cur=>{
+        const idx = cur.findIndex(e=>e.id === id);
+        if(idx === -1) gone();
+        cur[idx] = entry;
+        return cur;
+      };
+    }else{
+      // Date moved to another month: remove from the old month doc, add to the new one.
+      changes[oldKey] = cur=>{
+        if(!cur.some(e=>e.id === id)) gone();
+        return cur.filter(e=>e.id !== id);
+      };
+      changes[newKey] = cur=>cur.filter(e=>e.id !== id).concat([entry]);
+    }
+    commit(changes, "Entry updated.");
   }else{
-    commit({entries: cur=>cur.concat([entry])}, "Entry added.");
+    commit(addEntriesChanges([entry]), "Entry added.");
   }
 
   resetForm();
@@ -1073,7 +1189,9 @@ function editEntry(id){
 
 function deleteEntry(id){
   if(!confirm("Delete this entry? This cannot be undone.")) return;
-  commit({entries: cur=>cur.filter(e=>e.id !== id)}, "Entry deleted.");
+  const e = entries.find(x=>x.id === id);
+  if(!e) return;
+  commit({[entryDocKey(e.date)]: cur=>cur.filter(x=>x.id !== id)}, "Entry deleted.");
   renderRecentEntries();
 }
 
@@ -1278,7 +1396,7 @@ function handleCsvImport(event){
       imported++;
     }
 
-    commit({entries: cur=>cur.concat(newEntries)}, `${imported} entries imported.`);
+    commit(addEntriesChanges(newEntries), `${imported} entries imported.`);
     renderRecentEntries();
 
     let summary = `<strong>${imported} entries imported.</strong>`;
@@ -1906,16 +2024,15 @@ function confirmCloseWorkOrder(){
 
   // Closing the ticket and logging its production entry are saved together, and refused
   // if another device already closed or deleted this ticket (prevents double-logging).
-  commit({
+  commit(Object.assign({
     workorders: cur=>{
       const w = cur.find(x=>x.id === woId);
       if(!w) throw new CommitAbort("This work order was deleted on another device.");
       if(w.status !== "open") throw new CommitAbort(`Work Order #${w.ticketNo} was already closed on another device.`);
       Object.assign(w, updates);
       return cur;
-    },
-    entries: cur=>cur.concat([entry])
-  }, `Work Order #${wo.ticketNo} closed out — logged to production.`);
+    }
+  }, addEntriesChanges([entry])), `Work Order #${wo.ticketNo} closed out — logged to production.`);
 
   closeCloseoutModal();
   renderOpenWorkOrders();
@@ -2056,19 +2173,19 @@ function mergeEmployee(encodedName){
   const affected = entries.filter(e=>e.employees.includes(source)).length;
   if(!confirm(`Merge "${source}" into "${target}"? This will update ${affected} logged entr${affected===1?'y':'ies'} and remove "${source}" from the employee list. This cannot be undone.`)) return;
 
-  commit({
-    entries: cur=>{
-      cur.forEach(e=>{
-        if(e.employees.includes(source)){
-          const updated = e.employees.map(n => n === source ? target : n);
-          // dedupe in case both source and target were already on the same entry
-          e.employees = [...new Set(updated)];
-        }
-      });
-      return cur;
-    },
-    employees: cur=>cur.filter(e=>e !== source)
-  }, `Merged "${source}" into "${target}" (${affected} entr${affected===1?'y':'ies'} updated).`);
+  const renameIn = cur=>{
+    cur.forEach(e=>{
+      if(e.employees.includes(source)){
+        const updated = e.employees.map(n => n === source ? target : n);
+        // dedupe in case both source and target were already on the same entry
+        e.employees = [...new Set(updated)];
+      }
+    });
+    return cur;
+  };
+  const changes = { employees: cur=>cur.filter(e=>e !== source) };
+  entries.filter(e=>e.employees.includes(source)).forEach(e=>{ changes[entryDocKey(e.date)] = renameIn; });
+  commit(changes, `Merged "${source}" into "${target}" (${affected} entr${affected===1?'y':'ies'} updated).`);
 
   renderManageEmployees();
   renderRecentEntries();
