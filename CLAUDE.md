@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## What this is
 
-**AII Crating Production Tracker** is an internal web app for Amendola Industries' crating and skid shop. Workers log daily production: date, employee(s), material and quantity. Supervisors use the dashboard, issue printable Work Order "Crating Tickets", and manage the material and employee lists.
+**AII Crating Production Tracker** is an internal web app for Amendola Industries' crating and skid shop. Workers log daily production: date, material and quantity. Supervisors use the dashboard, issue printable Work Order "Crating Tickets", and manage the material list. The app stopped tracking employees in December 2026 (see Data model).
 
 ## Structure and workflow
 
@@ -26,6 +26,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
   - Firestore rules are set to `allow write: if false;` so a stale old tab can't save there.
   - A design check flagged one low-contrast text style in the old CSS. The December 2026 redesign replaced that stylesheet; it hasn't been re-checked.
   - Saving needs a connection. Offline entries aren't queued; they show an error.
+  - `supabase/remove-employees.sql` must be run in the SQL Editor before the no-employees app version goes live; until it is, every new entry and close-out fails (the old schema required an employee).
 
 ## Tests
 
@@ -50,9 +51,9 @@ You can check the SQL itself against a throwaway local Postgres 16 (`/usr/lib/po
 ## Architecture
 
 ### Data layer (Supabase)
-- **Tables:** `descriptions`, `materials`, `employees`, `entries`, `recipe_components` and `work_orders`, one row per item. Ticket numbers come from the sequence `work_order_ticket_seq`, which is the column default of `work_orders.ticket_no`.
+- **Tables:** `descriptions`, `materials`, `entries`, `recipe_components` and `work_orders`, one row per item. The `employees` table still exists in the database but the app no longer loads or subscribes to it. Ticket numbers come from the sequence `work_order_ticket_seq`, which is the column default of `work_orders.ticket_no`.
 - **Access:** the lock screen calls `sb.auth.signInWithPassword({email: SHOP_EMAIL, password: <typed passcode>})`. The session persists in the browser, so each device enters the passcode once. If the browser is signed out, the app reloads to the lock screen. Row-level security only lets in signed-in users who aren't anonymous (`auth.jwt() ->> 'is_anonymous'`); `anon` and anonymous sign-ins see nothing. In Supabase's Authentication settings, "Allow new users to sign up" and "Allow anonymous sign-ins" are both off, so the shop login is the only way in. `supabase/shop-login.sql` is the change that switched an existing project from anonymous access to this.
-- **Globals:** the rest of the UI only reads plain globals: `entries`, `materials`, `descriptions`, `employees`, `recipes` and `workOrders`, in camelCase shapes (see Data model). The `TABLES` config gives each table:
+- **Globals:** the rest of the UI only reads plain globals: `entries`, `materials`, `descriptions`, `recipes` and `workOrders`, in camelCase shapes (see Data model). The `TABLES` config gives each table:
   - its primary key
   - `rebuild(rows)`, which converts rows into the global
   - `render()`, which redraws whatever depends on it
@@ -64,30 +65,30 @@ You can check the SQL itself against a throwaway local Postgres 16 (`/usr/lib/po
   - P0001 shows the database function's own message
 
   On success, put the returned rows into the local copy so the screen updates without waiting for the realtime echo: use `.select()` on inserts and updates and pass the rows to `storeRows(table, data)`, or call `dropRow` after a delete. Update and delete by primary key. An update that returns 0 rows means another device deleted the row.
-- **All-or-nothing operations** live in the database as functions called with `sb.rpc`. `close_work_order` closes an open ticket and inserts its production entry, and refuses if the ticket is already closed. `merge_employee` moves all of one employee's entries to another name. Add new all-or-nothing operations the same way rather than chaining several client requests.
+- **All-or-nothing operations** live in the database as functions called with `sb.rpc`. `close_work_order` closes an open ticket and inserts its production entry, and refuses if the ticket is already closed. `merge_employee` (no longer called by the app) moves all of one employee's entries to another name. Add new all-or-nothing operations the same way rather than chaining several client requests.
 - **Batches:** all rows sent in one insert or upsert must have the same keys. supabase-js fills missing keys with null instead of the column default.
 
 ### Data model (shapes in the app)
-- **entry:** `{id, date (YYYY-MM-DD, or "" if unknown), employees: [names], material, description, qty, createdAt}`. Recent Entries sorts by date, then `createdAt`.
+- **entry:** `{id, date (YYYY-MM-DD, or "" if unknown), material, description, qty, createdAt}`. Recent Entries sorts by date, then `createdAt`.
 - **material:** `{name, description, requiresWorkOrder}`. A material's `description` is a category from `descriptions`. The Entry form groups materials by it (optgroups) and fills in the description automatically. `MISC` is a special material that allows a free-text description.
 - Materials flagged `requiresWorkOrder` are **hidden from the Entry form**. They can only be logged by closing out a Work Order.
 - **recipes:** `{ [materialName]: [{id, itemCode, itemDescription, uom, qtyPerUnit}] }`, built from `recipe_components` rows. It's the list of components used to prefill a work order. Deleting a material also deletes its components.
-- **workOrder:** `{id, ticketNo, itemCode, description, qty, workTicketDate, startDate, dueDate, employees, components:[{itemCode,itemDescription,uom,qtyActual}], status: "open"|"closed", createdAt, closeDate, closedEntryId}`. Employees and due date are collected at **close-out** (in the modal), not at creation.
-- Entries store employee and material names as plain text, not foreign keys, so history survives deleting an employee or material.
+- **workOrder:** `{id, ticketNo, itemCode, description, qty, workTicketDate, startDate, dueDate, components:[{itemCode,itemDescription,uom,qtyActual}], status: "open"|"closed", createdAt, closeDate, closedEntryId}`. The produced quantity and due date are collected at **close-out** (in the modal), not at creation.
+- Entries store material names as plain text, not foreign keys, so history survives deleting a material.
+- **No employees:** the database columns `entries.employees` and `work_orders.employees` remain (older rows keep the names they were logged with), but the app neither reads nor shows them. New entries are inserted with `employees: []`, `close_work_order` gets `p_employees: []`, and editing an entry leaves its stored names alone. CSV import ignores an `EMPLOYEES` column and CSV export has none.
 
 ### UI
 - There are four tab panels (`panel-entry`, `panel-dashboard`, `panel-workorders`, `panel-manage`). `switchTab(name)` toggles them and triggers that tab's render.
 - **Layout:** a green "frosted glass" look: a fixed `.backdrop` (CSS gradients, no images) behind frosted panels (`backdrop-filter`). The four tab buttons sit in a left `.sidebar` (a top bar under 900px), and `renderPageHead()` fills the title, subtitle and buttons above the active tab.
-- **Entry hero:** `renderHero()` draws the top row of the Entry tab: today's pieces against the average of the last 30 production days (the ring), who has logged today, this week, and the oldest open work orders. It runs whenever entries or work orders change. Rendering is imperative: functions build HTML strings and assign `innerHTML`, and buttons use inline `onclick="fn('...')"`.
+- **Entry hero:** `renderHero()` draws the top row of the Entry tab: today's pieces against the average of the last 30 production days (the ring), the material made most today, this week, and the oldest open work orders. It runs whenever entries or work orders change. Rendering is imperative: functions build HTML strings and assign `innerHTML`, and buttons use inline `onclick="fn('...')"`.
 - Always pass user-supplied strings through `escapeHtml()` for HTML, and through `attrSafe()` (which URI-encodes) for values put into inline `onclick` handlers or ids. The handler then decodes them with `decodeURIComponent`.
 - **Entry form** lives in a pop-up (`#entry-modal`), opened by `openEntryModal()` from the "+ Log production" header button, the hero button and each entry's Edit. A successful save closes it. A failed save leaves it open with the input kept. `closeEntryModal()` (Cancel, ×, Escape, clicking outside) also clears the form. The submit button is `#entry-submit-btn` and reads "Save changes" while editing.
 - `refreshFormOptions()` keeps the Entry form's current selections when the lists change on another device. Keep that behavior if you change it.
-- **Dashboard:** filters feed `getFilteredEntries()`, which feeds the summary cards, aggregate tables and three Chart.js charts (by employee, by material, daily). The charts have switchable chart types and open a detail modal when clicked. Call `destroyChart` on a chart before re-creating it.
+- **Dashboard:** filters feed `getFilteredEntries()`, which feeds the summary cards, aggregate tables and two Chart.js charts (by material, daily). The charts have switchable chart types and open a detail modal when clicked. Call `destroyChart` on a chart before re-creating it.
 - **Theming** uses CSS custom properties on `:root` and `:root[data-theme="dark"]` (`--glass*`, `--coral*`, `--ink*`; despite the name, `--coral`/`--coral-deep` now hold the green accent, and the old `--amber`/`--steel` names are kept as aliases). The theme is saved in localStorage (`aii_crating_theme`). Prefer the variables over hard-coded colors. Chart colors come from `getChartPalette()` and `CHART_SWATCH`.
 - **Printing:** `printWorkOrder()` fills `#ticket-print-area` and adds the `body.printing-ticket` class; `@media print` rules hide everything else. Elements with the `no-print` class are hidden when printing.
 
 ### Manage tab utilities
-- Add and delete materials and employees, toggle the "Work Order?" flag, and edit recipes.
-- **Merge employee** moves all entries from one name to another (used to fix typos), via `merge_employee`.
-- **CSV import** (the last card on the Manage tab) loads legacy Notion exports. It needs `EMPLOYEES`, `Date` and `QTY` columns; `MATERIAL*` and `DESCRIPTION` are optional. It normalizes names with `EMPLOYEE_ALIASES` and `DESCRIPTION_ALIASES` and dates with `parseLegacyDate`, and saves with `insertInChunks`.
+- Add and delete materials, toggle the "Work Order?" flag, and edit recipes.
+- **CSV import** (the last card on the Manage tab) loads legacy Notion exports. It needs `Date` and `QTY` columns; `MATERIAL*` and `DESCRIPTION` are optional, and `EMPLOYEES` is ignored. It normalizes descriptions with `DESCRIPTION_ALIASES` and dates with `parseLegacyDate`, and saves with `insertInChunks`.
 - **CSV export** downloads the filtered dashboard data (`exportFilteredCsv`).

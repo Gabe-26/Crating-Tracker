@@ -371,16 +371,6 @@
   .ring-center{ position:absolute; inset:0; display:flex; flex-direction:column; align-items:center; justify-content:center; text-align:center; }
   .ring-center b{ font: 700 2.1rem/1 var(--font-display); letter-spacing:-0.04em; font-variant-numeric: tabular-nums; }
   .ring-center span{ font-size:0.72rem; color: rgba(233,250,242,0.88); margin-top:5px; max-width:11ch; line-height:1.25; }
-  .avatar{
-    position:absolute; width:38px; height:38px; margin:-19px 0 0 -19px; border-radius:50%;
-    display:flex; align-items:center; justify-content:center;
-    background:#f4fdf9; color: var(--coral-deep);
-    font: 700 0.72rem/1 var(--font-display); letter-spacing:0.02em;
-    border:2px solid rgba(255,255,255,0.9);
-    box-shadow: 0 6px 14px -6px rgba(25,75,46,0.7);
-  }
-  .avatar.more{ background: rgba(255,255,255,0.25); color:#fff; border-color: rgba(255,255,255,0.5); }
-
   .week-card{ border-radius: var(--r-card); padding:20px; display:flex; flex-direction:column; gap:14px; }
   .day-head{ display:flex; align-items:center; gap:12px; }
   .day-num{ font: 300 3rem/0.9 var(--font-display); color: var(--coral); letter-spacing:-0.04em; font-variant-numeric: tabular-nums; }
@@ -531,7 +521,6 @@
     .hero{ grid-template-columns: 1fr; padding:20px; }
     .hero .ring-wrap{ order:-1; width:150px; height:150px; justify-self:center; }
     .hero .ring-center b{ font-size:1.6rem; }
-    .hero .avatar{ width:30px; height:30px; margin:-15px 0 0 -15px; font-size:0.62rem; }
     .hero-stats div{ padding:0 12px; }
     .summary-cards{ gap:10px; }
     .summary-card{ min-height:140px; padding:14px; }
@@ -672,10 +661,6 @@
           <select id="d-period" onchange="renderDashboard()"></select>
         </div>
         <div class="field">
-          <label for="d-employee">Employee</label>
-          <select id="d-employee" onchange="renderDashboard()"></select>
-        </div>
-        <div class="field">
           <label for="d-description">Description</label>
           <select id="d-description" onchange="renderDashboard()"></select>
         </div>
@@ -693,31 +678,17 @@
 
     <div id="dashboard-report">
       <div class="summary-cards" id="summary-cards"></div>
-      <div class="two-col">
-        <div class="card">
-          <div class="card-head">
-            <h2>Totals by Employee</h2>
-            <div class="chart-type-toggle no-print" data-chart="employee">
-              <button class="chart-type-btn active" data-type="bar" onclick="setChartType('employee','bar')">Bar</button>
-              <button class="chart-type-btn" data-type="pie" onclick="setChartType('employee','pie')">Pie</button>
-              <button class="chart-type-btn" data-type="line" onclick="setChartType('employee','line')">Line</button>
-            </div>
+      <div class="card">
+        <div class="card-head">
+          <h2>Totals by Material</h2>
+          <div class="chart-type-toggle no-print" data-chart="material">
+            <button class="chart-type-btn active" data-type="bar" onclick="setChartType('material','bar')">Bar</button>
+            <button class="chart-type-btn" data-type="pie" onclick="setChartType('material','pie')">Pie</button>
+            <button class="chart-type-btn" data-type="line" onclick="setChartType('material','line')">Line</button>
           </div>
-          <div class="chart-wrap"><canvas id="chart-employee"></canvas></div>
-          <div id="totals-employee" class="table-scroll"></div>
         </div>
-        <div class="card">
-          <div class="card-head">
-            <h2>Totals by Material</h2>
-            <div class="chart-type-toggle no-print" data-chart="material">
-              <button class="chart-type-btn active" data-type="bar" onclick="setChartType('material','bar')">Bar</button>
-              <button class="chart-type-btn" data-type="pie" onclick="setChartType('material','pie')">Pie</button>
-              <button class="chart-type-btn" data-type="line" onclick="setChartType('material','line')">Line</button>
-            </div>
-          </div>
-          <div class="chart-wrap tall"><canvas id="chart-material"></canvas></div>
-          <div id="totals-material" class="table-scroll"></div>
-        </div>
+        <div class="chart-wrap tall"><canvas id="chart-material"></canvas></div>
+        <div id="totals-material" class="table-scroll"></div>
       </div>
       <div class="card">
         <h2>Daily Output</h2>
@@ -810,21 +781,10 @@
       </div>
     </div>
 
-    <div class="card">
-      <h2>Employees</h2>
-      <p class="muted">Removing an employee only affects future entries. If two names are actually the same person (e.g. a typo variant), use Merge instead to combine their logged history.</p>
-      <div id="manage-employees-wrap" class="table-scroll"></div>
-      <div class="add-row">
-        <input type="text" id="m-new-employee" placeholder="New employee name">
-        <button class="btn primary small" onclick="addEmployee()">Add</button>
-      </div>
-    </div>
-
-
     <div class="card" id="import-card">
       <h2>Import Legacy CSV</h2>
       <div class="note-banner">
-        Import a CSV with columns <strong>EMPLOYEES, DESCRIPTION, Date, MATERIALL, QTY</strong> (e.g. exported from Notion). If a row's material matches one on your Manage list, its description is filled in automatically; unmatched rows are filed under MISC with the original text kept as the description, so nothing is lost.
+        Import a CSV with columns <strong>Date, QTY, MATERIAL, DESCRIPTION</strong> (e.g. exported from Notion). Only Date and QTY are required; an EMPLOYEES column is ignored. If a row's material matches one on your Manage list, its description is filled in automatically; unmatched rows are filed under MISC with the original text kept as the description, so nothing is lost.
       </div>
       <label class="file-btn" for="csv-file">Choose CSV File</label>
       <input type="file" id="csv-file" accept=".csv" onchange="handleCsvImport(event)">
@@ -852,14 +812,6 @@
       Materials that need a work order aren't in the Material list. Log those by closing out a ticket on the <strong>Work Orders</strong> tab.
     </div>
     <div class="grid modal-fields">
-      <div class="field">
-        <label for="f-emp1">Employee</label>
-        <select id="f-emp1"></select>
-      </div>
-      <div class="field">
-        <label for="f-emp2">2nd Employee (optional)</label>
-        <select id="f-emp2"></select>
-      </div>
       <div class="field">
         <label for="f-material">Material</label>
         <select id="f-material"></select>
@@ -896,14 +848,6 @@
         <input type="number" id="co-qty" min="1" step="1">
       </div>
       <div class="field">
-        <label for="co-emp1">Employee</label>
-        <select id="co-emp1"></select>
-      </div>
-      <div class="field">
-        <label for="co-emp2">2nd Employee (optional)</label>
-        <select id="co-emp2"></select>
-      </div>
-      <div class="field">
         <label for="co-due-date">Due Date</label>
         <input type="date" id="co-due-date">
       </div>
@@ -932,15 +876,7 @@
 
 const MISC = "MISC";
 
-// Known legacy typo/alias fixes seen in old Notion exports (used only during CSV import)
-const EMPLOYEE_ALIASES = {
-  "ANTHONIO": "ANTONIO",
-  "GUSMAN": "GUZMAN",
-  "GUZAMAN": "GUZMAN",
-  "VALENTION": "VALENTIN",
-  "VALENTI": "VALENTIN",
-  "NICHOLAS": "NICOLAS"
-};
+// Known legacy typo fixes seen in old Notion exports (used only during CSV import)
 const DESCRIPTION_ALIASES = {
   "4\u2019 SKIDS": "4' SKIDS",
   "FOR 72\u201D GATE SHOP SKID": "FOR 72\" GATE SHOP SKID",
@@ -952,12 +888,11 @@ const DESCRIPTION_ALIASES = {
 let entries = [];
 let materials = [];      // [{name, description, requiresWorkOrder}]
 let descriptions = [];   // [string]
-let employees = [];      // [string]
 let recipes = {};        // { [materialName]: [{itemCode, itemDescription, uom, qtyPerUnit}] }
-let workOrders = [];     // [{id, ticketNo, itemCode, description, qty, workTicketDate, startDate, dueDate, employees, components, status, createdAt, closeDate, closedEntryId}]
+let workOrders = [];     // [{id, ticketNo, itemCode, description, qty, workTicketDate, startDate, dueDate, components, status, createdAt, closeDate, closedEntryId}]
 let editingId = null;
 
-let chartEmployee = null, chartMaterial = null, chartDaily = null;
+let chartMaterial = null, chartDaily = null;
 const THEME_KEY = "aii_crating_theme";
 
 /* ===================== SUPABASE (cloud database) ===================== */
@@ -1031,7 +966,6 @@ function renderEntriesViews(){
   renderRecentEntries();
   renderHero();
   if(isPanelActive("dashboard")) renderDashboard();
-  if(isPanelActive("manage")) renderManageEmployees();
 }
 
 function renderCatalogViews(){
@@ -1057,16 +991,11 @@ const TABLES = {
     },
     render: renderCatalogViews
   },
-  employees: {
-    pk: "name",
-    rebuild(rows){ employees = rows.map(r=>r.name).sort(); },
-    render: renderCatalogViews
-  },
   entries: {
     pk: "id",
     rebuild(rows){
       entries = rows.map(r=>({
-        id: r.id, date: r.date || "", employees: r.employees, material: r.material,
+        id: r.id, date: r.date || "", material: r.material,
         description: r.description, qty: r.qty, createdAt: r.created_at
       }));
     },
@@ -1093,7 +1022,7 @@ const TABLES = {
     rebuild(rows){
       workOrders = rows.map(r=>({
         id: r.id, ticketNo: r.ticket_no, itemCode: r.item_code, description: r.description,
-        qty: r.qty, employees: r.employees || [], workTicketDate: r.work_ticket_date,
+        qty: r.qty, workTicketDate: r.work_ticket_date,
         startDate: r.start_date, dueDate: r.due_date, components: r.components || [],
         status: r.status, createdAt: r.created_at, closeDate: r.close_date,
         closedEntryId: r.closed_entry_id
@@ -1329,8 +1258,6 @@ function buildMaterialSelectOptions(select){
 }
 
 function initForm(){
-  populateSelect(document.getElementById("f-emp1"), employees, false);
-  populateSelect(document.getElementById("f-emp2"), employees, true, "— None —");
   buildMaterialSelectOptions(document.getElementById("f-material"));
   document.getElementById("f-date").value = todayIso();
   document.getElementById("f-material").addEventListener("change", onMaterialChange);
@@ -1363,7 +1290,7 @@ function todayIso(){
 const PAGE_HEADS = {
   dashboard: { title: "Dashboard", sub: "Production totals for whatever filters you pick. Click a chart to see the entries behind it." },
   workorders: { title: "Work orders", sub: "Create crating tickets, print them, and close them out when the job is done." },
-  manage: { title: "Manage", sub: "Materials, work order recipes, the employee list and CSV import." }
+  manage: { title: "Manage", sub: "Materials, work order recipes and CSV import." }
 };
 
 function activeTabName(){
@@ -1402,7 +1329,7 @@ function startWorkOrder(){
 
 function openEntryModal(){
   document.getElementById("entry-modal").classList.add("show");
-  document.getElementById("f-emp1").focus();
+  document.getElementById("f-material").focus();
 }
 
 // Cancel, the X, Escape and clicking outside all close the pop-up. An edit in progress is
@@ -1419,12 +1346,6 @@ function setLiveStatus(on){
   if(!box) return;
   box.classList.toggle("off", !on);
   document.getElementById("live-status-text").textContent = on ? "Live updates on" : "Live updates off";
-}
-
-function initials(name){
-  const parts = String(name).trim().split(/\s+/).filter(Boolean);
-  if(!parts.length) return "?";
-  return (parts.length > 1 ? parts[0][0] + parts[parts.length-1][0] : parts[0].slice(0,2)).toUpperCase();
 }
 
 function localIso(d){
@@ -1444,7 +1365,9 @@ function renderHero(){
   const today = todayIso();
   const todays = entries.filter(e=>e.date === today);
   const piecesToday = todays.reduce((s,e)=>s+e.qty, 0);
-  const people = [...new Set(todays.flatMap(e=>e.employees))].sort();
+  const todayByMat = {};
+  todays.forEach(e=>{ const k = materialLabel(e); todayByMat[k] = (todayByMat[k]||0) + e.qty; });
+  const topToday = Object.entries(todayByMat).sort((a,b)=>b[1]-a[1])[0];
 
   const byDay = {};
   entries.forEach(e=>{ if(e.date) byDay[e.date] = (byDay[e.date]||0) + e.qty; });
@@ -1457,8 +1380,8 @@ function renderHero(){
   let headline, line;
   if(!piecesToday){
     headline = "Nothing logged yet today";
-    line = avg ? `An average production day is about ${avgText} pieces. Log work below as it comes off the line.`
-               : "Log work below as it comes off the line.";
+    line = avg ? `An average production day is about ${avgText} pieces. Log work as it comes off the line.`
+               : "Log work as it comes off the line.";
   }else if(pct === null){
     headline = `${piecesToday.toLocaleString()} pieces logged today`;
     line = "Once there's a few days of history, this compares today with an average day.";
@@ -1470,23 +1393,13 @@ function renderHero(){
     line = `An average production day is about ${avgText} pieces, based on the last ${pastDays.length} production days.`;
   }
 
-  const chip = people.length
-    ? `${people.length} ${people.length===1?"person has":"people have"} logged today`
-    : "No one has logged today yet";
+  const chip = topToday
+    ? `Most made today: ${escapeHtml(topToday[0])}`
+    : "Nothing logged yet today";
 
   const ringValue = pct === null ? (piecesToday ? 1 : 0) : Math.min(pct, 100) / 100;
   const centerBig = pct === null ? piecesToday.toLocaleString() : `${pct}%`;
   const centerSmall = pct === null ? "pieces today" : "of an average day";
-
-  const shown = people.slice(0, people.length > 6 ? 5 : 6);
-  const extra = people.length - shown.length;
-  const slots = shown.length + (extra ? 1 : 0);
-  const avatarAt = i=>{
-    const a = (-90 + 35 + i * (360 / Math.max(slots, 6))) * Math.PI / 180;
-    return `left:${(50 + 41 * Math.cos(a)).toFixed(2)}%; top:${(50 + 41 * Math.sin(a)).toFixed(2)}%;`;
-  };
-  let avatars = shown.map((n,i)=>`<span class="avatar" style="${avatarAt(i)}" title="${escapeHtml(n)}">${escapeHtml(initials(n))}</span>`).join("");
-  if(extra) avatars += `<span class="avatar more" style="${avatarAt(shown.length)}" title="${escapeHtml(people.slice(shown.length).join(", "))}">+${extra}</span>`;
 
   hero.innerHTML = `
     <div>
@@ -1509,7 +1422,6 @@ function renderHero(){
         <circle class="ring-value" cx="100" cy="100" r="${RING_R}" stroke-dasharray="${RING_C.toFixed(1)}" stroke-dashoffset="${(RING_C * (1 - heroRingShown)).toFixed(1)}"/>
       </svg>
       <div class="ring-center"><b>${centerBig}</b><span>${centerSmall}</span></div>
-      ${avatars}
     </div>`;
   const ring = hero.querySelector(".ring-value");
   requestAnimationFrame(()=>requestAnimationFrame(()=>{
@@ -1583,22 +1495,17 @@ let savingEntry = false;
 async function submitEntry(){
   if(savingEntry) return;
   const date = document.getElementById("f-date").value;
-  const emp1 = document.getElementById("f-emp1").value;
-  const emp2 = document.getElementById("f-emp2").value;
   const material = document.getElementById("f-material").value;
   const description = document.getElementById("f-description").value.trim();
   const qty = parseInt(document.getElementById("f-qty").value, 10);
 
   if(!date){ showToast("Please pick a date."); return; }
-  if(!emp1){ showToast("Please pick an employee."); return; }
   if(!material){ showToast("Please pick a material."); return; }
   if(material === MISC && !description){ showToast("Please enter a description for this MISC entry."); return; }
   if(!qty || qty <= 0){ showToast("Please enter a valid quantity."); return; }
 
-  const emps = emp2 && emp2 !== emp1 ? [emp1, emp2] : [emp1];
   const row = {
     date,
-    employees: emps,
     material,
     description: material === MISC ? description : (descriptionForMaterial(material) || description),
     qty
@@ -1617,7 +1524,7 @@ async function submitEntry(){
       storeRows("entries", data);
       showToast("Entry updated.");
     }else{
-      const data = await run(sb.from("entries").insert(row).select());
+      const data = await run(sb.from("entries").insert({ ...row, employees: [] }).select());
       if(!data) return;
       storeRows("entries", data);
       showToast("Entry added.");
@@ -1634,8 +1541,6 @@ function resetForm(){
   document.getElementById("entry-modal-title").textContent = "Log production";
   document.getElementById("entry-submit-btn").textContent = "Add Entry";
   document.getElementById("f-date").value = todayIso();
-  document.getElementById("f-emp1").selectedIndex = 0;
-  document.getElementById("f-emp2").selectedIndex = 0;
   document.getElementById("f-material").selectedIndex = 0;
   onMaterialChange();
   document.getElementById("f-qty").value = "";
@@ -1649,8 +1554,6 @@ function editEntry(id){
   document.getElementById("entry-modal-title").textContent = "Edit entry";
   document.getElementById("entry-submit-btn").textContent = "Save changes";
   document.getElementById("f-date").value = e.date;
-  document.getElementById("f-emp1").value = e.employees[0] || "";
-  document.getElementById("f-emp2").value = e.employees[1] || "";
   document.getElementById("f-material").value = e.material;
   onMaterialChange();
   if(e.material === MISC){
@@ -1680,11 +1583,10 @@ function renderRecentEntries(){
     return;
   }
 
-  let html = '<table><thead><tr><th>Date</th><th>Employee(s)</th><th>Material</th><th>Description</th><th class="qty-col">Qty</th><th class="no-print">Actions</th></tr></thead><tbody>';
+  let html = '<table><thead><tr><th>Date</th><th>Material</th><th>Description</th><th class="qty-col">Qty</th><th class="no-print">Actions</th></tr></thead><tbody>';
   recent.forEach(e=>{
     html += `<tr>
       <td>${formatDateDisplay(e.date)}</td>
-      <td>${e.employees.map(escapeHtml).join(" &amp; ")}</td>
       <td><span class="pill">${escapeHtml(e.material)}</span></td>
       <td>${escapeHtml(e.description)}</td>
       <td class="qty-col">${e.qty}</td>
@@ -1767,25 +1669,6 @@ function findMaterialByRawName(raw){
   return found || null;
 }
 
-function splitEmployees(raw){
-  let str = raw.trim();
-  if(!str) return null;
-  Object.keys(EMPLOYEE_ALIASES).forEach(bad=>{
-    const re = new RegExp("\\b" + bad + "\\b", "gi");
-    str = str.replace(re, EMPLOYEE_ALIASES[bad]);
-  });
-  let parts = str.split(/\s*&\s*|\s+AND\s+|\s+and\s+|\s+y\s+/i).map(p=>p.trim()).filter(Boolean);
-  if(parts.length === 1){
-    const words = parts[0].split(/\s+/);
-    if(words.length === 2){
-      const a = words[0].toUpperCase(), b = words[1].toUpperCase();
-      if(employees.includes(a) && employees.includes(b)) parts = [a,b];
-    }
-  }
-  parts = parts.flatMap(p => p.split(",").map(x=>x.trim())).filter(Boolean);
-  return parts.map(p=>p.toUpperCase().trim()).slice(0,2);
-}
-
 function parseLegacyDate(raw){
   let str = raw.trim();
   if(!str) return null;
@@ -1816,14 +1699,13 @@ function handleCsvImport(event){
       return;
     }
     const header = rows[0].map(h=>h.trim().toUpperCase());
-    const idxEmp = header.indexOf("EMPLOYEES");
     const idxDesc = header.indexOf("DESCRIPTION");
     const idxDate = header.indexOf("DATE");
     const idxMat = header.findIndex(h=>h.startsWith("MATERIAL"));
     const idxQty = header.indexOf("QTY");
 
-    if(idxEmp === -1 || idxDate === -1 || idxQty === -1){
-      document.getElementById("import-summary").innerHTML = '<span class="warn">CSV must include EMPLOYEES, Date, and QTY columns.</span>';
+    if(idxDate === -1 || idxQty === -1){
+      document.getElementById("import-summary").innerHTML = '<span class="warn">CSV must include Date and QTY columns.</span>';
       return;
     }
 
@@ -1835,7 +1717,6 @@ function handleCsvImport(event){
       const r = rows[i];
       if(!r || r.every(c=>!c || !c.trim())) continue;
 
-      const empRaw = (r[idxEmp]||"").trim();
       const descRaw = (r[idxDesc]||"").trim();
       const dateRaw = (r[idxDate]||"").trim();
       const matRaw = (r[idxMat]||"").trim();
@@ -1843,11 +1724,10 @@ function handleCsvImport(event){
 
       const qty = parseInt(qtyRaw, 10);
       const date = parseLegacyDate(dateRaw);
-      const emps = splitEmployees(empRaw);
 
-      if(!date || !emps || emps.length === 0 || !qty || qty <= 0){
+      if(!date || !qty || qty <= 0){
         skipped++;
-        skipReasons.push(`Row ${i+1}: missing/invalid date, employee, or quantity`);
+        skipReasons.push(`Row ${i+1}: missing/invalid date or quantity`);
         continue;
       }
 
@@ -1862,7 +1742,7 @@ function handleCsvImport(event){
         miscFallback++;
       }
 
-      newEntries.push({ date, employees: emps, material, description, qty });
+      newEntries.push({ date, employees: [], material, description, qty });
       imported++;
     }
 
@@ -1929,12 +1809,10 @@ function materialLabel(e){
 
 const CHART_SWATCH = ["#2f8a5c","#3d5a4a","#8fbf6a","#2f6f86","#c9a24a","#5a7d3a","#7a9c8c","#b0644a","#1f5f4a","#a8c4a0","#5a6b8c","#4d4a46"];
 
-let employeeChartType = "bar";
 let materialChartType = "bar";
 
 function setChartType(which, type){
-  if(which === "employee") employeeChartType = type;
-  else if(which === "material") materialChartType = type;
+  if(which === "material") materialChartType = type;
 
   document.querySelectorAll(`.chart-type-toggle[data-chart="${which}"] .chart-type-btn`).forEach(btn=>{
     btn.classList.toggle("active", btn.dataset.type === type);
@@ -2009,12 +1887,12 @@ function buildChartConfig(type, labels, values, palette, baseColor, onClickHandl
   return cfg;
 }
 
-function renderCharts(empRows, matRows, filtered, palette){
+function renderCharts(matRows, filtered, palette){
   if(typeof Chart !== "undefined" && Chart.defaults && Chart.defaults.font){
     Chart.defaults.font.family = getComputedStyle(document.body).fontFamily;
   }
   if(typeof Chart === "undefined"){
-    ["chart-employee","chart-material","chart-daily"].forEach(id=>{
+    ["chart-material","chart-daily"].forEach(id=>{
       const canvas = document.getElementById(id);
       if(canvas && canvas.parentNode){
         canvas.parentNode.innerHTML = '<div class="empty-state">Charts couldn\'t load (no internet connection to fetch the charting library). Tables below are still accurate.</div>';
@@ -2023,14 +1901,10 @@ function renderCharts(empRows, matRows, filtered, palette){
     return;
   }
 
-  destroyChart(chartEmployee);
-  const empCtx = document.getElementById("chart-employee").getContext("2d");
-  chartEmployee = new Chart(empCtx, buildChartConfig(employeeChartType, empRows.map(r=>r[0]), empRows.map(r=>r[1]), palette, palette.bar, label=>openEmployeeDrilldown(label, filtered)));
-
   destroyChart(chartMaterial);
   const topMat = matRows.slice(0, 15);
   const matCtx = document.getElementById("chart-material").getContext("2d");
-  chartMaterial = new Chart(matCtx, buildChartConfig(materialChartType, topMat.map(r=>r[0]), topMat.map(r=>r[1]), palette, palette.bar2, label=>openMaterialDrilldown(label, filtered)));
+  chartMaterial = new Chart(matCtx, buildChartConfig(materialChartType, topMat.map(r=>r[0]), topMat.map(r=>r[1]), palette, palette.bar, label=>openMaterialDrilldown(label, filtered)));
 
   destroyChart(chartDaily);
   const dateMap = {};
@@ -2053,18 +1927,11 @@ function renderCharts(empRows, matRows, filtered, palette){
 
 /* ===================== CHART DRILL-DOWN MODAL ===================== */
 
-// Clicking a bar/slice on the Material chart shows who made it and when.
+// Clicking a bar/slice on the Material chart shows when it was made.
 function openMaterialDrilldown(label, filtered){
   const matched = filtered.filter(e => materialLabel(e) === label);
-  const breakdown = aggregate(matched, e=>e.employees);
-  renderDrilldown(`Material: ${label}`, matched, "Employee", breakdown);
-}
-
-// Clicking a bar/slice on the Employee chart shows what they made and when.
-function openEmployeeDrilldown(label, filtered){
-  const matched = filtered.filter(e => e.employees.includes(label));
-  const breakdown = aggregate(matched, e=>materialLabel(e));
-  renderDrilldown(`Employee: ${label}`, matched, "Material", breakdown);
+  const breakdown = aggregate(matched, e=>formatDateDisplay(e.date) || "No date");
+  renderDrilldown(`Material: ${label}`, matched, "Date", breakdown);
 }
 
 function renderDrilldown(title, matched, breakdownHeader, breakdownRows){
@@ -2081,9 +1948,9 @@ function renderDrilldown(title, matched, breakdownHeader, breakdownRows){
 
   html += `<h3 style="margin:18px 0 8px; font-size:0.78rem; color:var(--ink-soft); text-transform:uppercase; letter-spacing:0.4px;">Entry Detail</h3>`;
   const sorted = [...matched].sort((a,b)=> (b.date+b.id).localeCompare(a.date+a.id));
-  html += `<table><thead><tr><th>Date</th><th>Employee(s)</th><th>Material</th><th class="qty-col">Qty</th></tr></thead><tbody>`;
+  html += `<table><thead><tr><th>Date</th><th>Material</th><th class="qty-col">Qty</th></tr></thead><tbody>`;
   sorted.forEach(e=>{
-    html += `<tr><td>${formatDateDisplay(e.date)}</td><td>${e.employees.join(" &amp; ")}</td><td>${escapeHtml(materialLabel(e))}</td><td class="qty-col">${e.qty}</td></tr>`;
+    html += `<tr><td>${formatDateDisplay(e.date)}</td><td>${escapeHtml(materialLabel(e))}</td><td class="qty-col">${e.qty}</td></tr>`;
   });
   html += `</tbody></table>`;
 
@@ -2108,9 +1975,8 @@ document.addEventListener("keydown", function(e){
 window.addEventListener("beforeprint", function(){
   if(document.getElementById("panel-dashboard").classList.contains("active")){
     const filtered = getFilteredEntries();
-    const empRows = aggregate(filtered, e=>e.employees);
     const matRows = aggregate(filtered, e=>materialLabel(e));
-    renderCharts(empRows, matRows, filtered, getChartPalette(true));
+    renderCharts(matRows, filtered, getChartPalette(true));
   }
 });
 window.addEventListener("afterprint", function(){
@@ -2150,9 +2016,7 @@ function buildPeriodSelectOptions(select){
 }
 
 function initDashboardFilters(){
-  const empSel = document.getElementById("d-employee");
   const descSel = document.getElementById("d-description");
-  populateSelect(empSel, employees, true, "All Employees");
   populateSelect(descSel, descriptions, true, "All Descriptions");
   descSel.onchange = ()=>{ updateDashboardMaterialOptions(); renderDashboard(); };
   updateDashboardMaterialOptions();
@@ -2180,7 +2044,6 @@ function updateDashboardMaterialOptions(){
 function clearFilters(){
   document.getElementById("d-year").value = "";
   document.getElementById("d-period").value = "";
-  document.getElementById("d-employee").value = "";
   document.getElementById("d-description").value = "";
   updateDashboardMaterialOptions();
   renderDashboard();
@@ -2189,14 +2052,12 @@ function clearFilters(){
 function getFilteredEntries(){
   const year = document.getElementById("d-year").value;
   const period = document.getElementById("d-period").value;
-  const emp = document.getElementById("d-employee").value;
   const desc = document.getElementById("d-description").value;
   const mat = document.getElementById("d-material").value;
 
   return entries.filter(e=>{
     if(year && (e.date||"").slice(0,4) !== year) return false;
     if(period && parseInt((e.date||"").slice(5,7),10) !== parseInt(period,10)) return false;
-    if(emp && !e.employees.includes(emp)) return false;
     if(desc){
       if(desc === MISC){ if(e.material !== MISC) return false; }
       else{ if(e.description !== desc) return false; }
@@ -2210,20 +2071,18 @@ function renderDashboard(){
   const filtered = getFilteredEntries();
   renderSummaryCards(filtered);
 
-  const empRows = aggregate(filtered, e=>e.employees);
   const matRows = aggregate(filtered, e=>materialLabel(e));
 
-  renderTable("totals-employee", empRows, "Employee", "Pieces");
   renderTable("totals-material", matRows, "Material", "Pieces");
   renderTotalsByDate(filtered);
 
-  renderCharts(empRows, matRows, filtered, getChartPalette());
+  renderCharts(matRows, filtered, getChartPalette());
 }
 
 const TILE_ICONS = {
   pieces: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 8 12 3 3 8l9 5 9-5Z"/><path d="M3 8v8l9 5 9-5V8"/><path d="M12 13v8"/></svg>',
   entries: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="3" width="14" height="18" rx="2.5"/><path d="M9 8h6M9 12h6M9 16h3"/></svg>',
-  people: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20a6.5 6.5 0 0 1 13 0"/><path d="M16 4.5a3.5 3.5 0 0 1 0 7M18 14.5a6.5 6.5 0 0 1 3.5 5.5"/></svg>',
+  materials: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="18" height="15" rx="2"/><path d="M3 10h18M3 15h18M8 5v15M16 5v15"/></svg>',
   calendar: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="3"/><path d="M3 10h18M8 3v4M16 3v4"/></svg>'
 };
 
@@ -2245,22 +2104,22 @@ function renderSummaryCards(filtered){
   const totalEntries = filtered.length;
   const dates = filtered.map(e=>e.date).filter(Boolean).sort();
   const range = dates.length ? `${formatDateDisplay(dates[0])} – ${formatDateDisplay(dates[dates.length-1])}` : "—";
-  const uniqueEmployees = new Set(filtered.flatMap(e=>e.employees)).size;
+  const uniqueMaterials = new Set(filtered.map(materialLabel)).size;
 
   // Per-day series for the sparklines (the last 14 days that had production).
   const byDay = {};
   filtered.forEach(e=>{
     if(!e.date) return;
-    const d = byDay[e.date] = byDay[e.date] || { qty:0, entries:0, people:new Set() };
-    d.qty += e.qty; d.entries += 1; e.employees.forEach(n=>d.people.add(n));
+    const d = byDay[e.date] = byDay[e.date] || { qty:0, entries:0, mats:new Set() };
+    d.qty += e.qty; d.entries += 1; d.mats.add(materialLabel(e));
   });
   const days = Object.keys(byDay).sort();
   const recentDays = days.slice(-14);
   const perDay = days.length ? Math.round(totalQty / days.length) : 0;
 
-  const empTotals = {};
-  filtered.forEach(e=>e.employees.forEach(n=>{ empTotals[n] = (empTotals[n]||0) + e.qty; }));
-  const top = Object.entries(empTotals).sort((a,b)=>b[1]-a[1])[0];
+  const matTotals = {};
+  filtered.forEach(e=>{ const k = materialLabel(e); matTotals[k] = (matTotals[k]||0) + e.qty; });
+  const top = Object.entries(matTotals).sort((a,b)=>b[1]-a[1])[0];
 
   let spanDays = 0;
   if(dates.length){
@@ -2281,10 +2140,10 @@ function renderSummaryCards(filtered){
       <div class="hint">${days.length} production day${days.length===1?"":"s"}</div>
     </div>
     <div class="summary-card">
-      <div class="tile-top"><span class="tile-icon">${TILE_ICONS.people}</span>${sparkline(recentDays.map(d=>byDay[d].people.size))}</div>
-      <div class="num">${uniqueEmployees}</div>
-      <div class="label">Employees involved</div>
-      <div class="hint">${top ? `Most pieces: ${escapeHtml(top[0])}` : "Nobody yet"}</div>
+      <div class="tile-top"><span class="tile-icon">${TILE_ICONS.materials}</span>${sparkline(recentDays.map(d=>byDay[d].mats.size))}</div>
+      <div class="num">${uniqueMaterials}</div>
+      <div class="label">Materials made</div>
+      <div class="hint">${top ? `Most pieces: ${escapeHtml(top[0])}` : "None yet"}</div>
     </div>
     <div class="summary-card">
       <div class="tile-top"><span class="tile-icon">${TILE_ICONS.calendar}</span></div>
@@ -2335,10 +2194,10 @@ function renderTotalsByDate(filtered){
 function exportFilteredCsv(){
   const filtered = getFilteredEntries();
   if(filtered.length === 0){ showToast("No data to export for current filters."); return; }
-  const header = ["Date","Employees","Material","Description","Qty"];
+  const header = ["Date","Material","Description","Qty"];
   const lines = [header.join(",")];
   [...filtered].sort((a,b)=>a.date.localeCompare(b.date)).forEach(e=>{
-    const row = [e.date, e.employees.join(" & "), e.material, e.description, e.qty]
+    const row = [e.date, e.material, e.description, e.qty]
       .map(v => `"${String(v).replace(/"/g,'""')}"`);
     lines.push(row.join(","));
   });
@@ -2472,7 +2331,7 @@ function renderOpenWorkOrders(){
     wrap.innerHTML = '<div class="empty-state">No open work orders.</div>';
     return;
   }
-  let html = '<table><thead><tr><th>Ticket #</th><th>Item Code</th><th>Description</th><th class="qty-col">Qty</th><th>Due</th><th>Employee(s)</th><th class="no-print">Actions</th></tr></thead><tbody>';
+  let html = '<table><thead><tr><th>Ticket #</th><th>Item Code</th><th>Description</th><th class="qty-col">Qty</th><th>Due</th><th class="no-print">Actions</th></tr></thead><tbody>';
   open.forEach(w=>{
     html += `<tr>
       <td>${escapeHtml(w.ticketNo)}</td>
@@ -2480,7 +2339,6 @@ function renderOpenWorkOrders(){
       <td>${escapeHtml(w.description)}</td>
       <td class="qty-col">${w.qty}</td>
       <td>${w.dueDate ? formatDateDisplay(w.dueDate) : "—"}</td>
-      <td>${w.employees.length ? w.employees.join(" &amp; ") : "—"}</td>
       <td class="no-print">
         <div class="row-actions">
           <button class="btn ghost small" onclick="printWorkOrder('${w.id}')">Print</button>
@@ -2501,14 +2359,13 @@ function renderClosedWorkOrders(){
     wrap.innerHTML = '<div class="empty-state">No closed work orders yet.</div>';
     return;
   }
-  let html = '<table><thead><tr><th>Ticket #</th><th>Item Code</th><th class="qty-col">Qty</th><th>Closed</th><th>Employee(s)</th><th class="no-print">Actions</th></tr></thead><tbody>';
+  let html = '<table><thead><tr><th>Ticket #</th><th>Item Code</th><th class="qty-col">Qty</th><th>Closed</th><th class="no-print">Actions</th></tr></thead><tbody>';
   closed.forEach(w=>{
     html += `<tr>
       <td>${escapeHtml(w.ticketNo)}</td>
       <td><span class="pill">${escapeHtml(w.itemCode)}</span></td>
       <td class="qty-col">${w.qty}</td>
       <td>${formatDateDisplay(w.closeDate)}</td>
-      <td>${w.employees.join(" &amp; ")}</td>
       <td class="no-print"><button class="btn ghost small" onclick="printWorkOrder('${w.id}')">Print</button></td>
     </tr>`;
   });
@@ -2517,7 +2374,7 @@ function renderClosedWorkOrders(){
 }
 
 // This is the moment a Work Order becomes a real production entry that shows up on the Dashboard.
-// Employee(s) and Due Date are collected here, via the close-out modal, rather than at creation.
+// The quantity produced and the Due Date are collected here, via the close-out modal.
 let closeoutTargetId = null;
 
 function closeWorkOrder(id){
@@ -2526,8 +2383,6 @@ function closeWorkOrder(id){
   closeoutTargetId = id;
   document.getElementById("closeout-title").textContent = `Close Out Work Order #${wo.ticketNo}`;
   document.getElementById("co-qty").value = wo.qty;
-  populateSelect(document.getElementById("co-emp1"), employees, false);
-  populateSelect(document.getElementById("co-emp2"), employees, true, "— None —");
   document.getElementById("co-due-date").value = wo.dueDate || todayIso();
   document.getElementById("closeout-modal").classList.add("show");
 }
@@ -2544,21 +2399,16 @@ async function confirmCloseWorkOrder(){
   if(!wo) return;
 
   const closingQty = parseInt(document.getElementById("co-qty").value, 10);
-  const emp1 = document.getElementById("co-emp1").value;
-  const emp2 = document.getElementById("co-emp2").value;
   const dueDate = document.getElementById("co-due-date").value;
 
   if(!closingQty || closingQty <= 0){ showToast("Please enter a valid quantity produced."); return; }
-  if(!emp1){ showToast("Please pick an employee."); return; }
-
-  const emps = emp2 && emp2 !== emp1 ? [emp1, emp2] : [emp1];
 
   // The database closes the ticket and logs its production entry in one step, and refuses
   // if another device already closed or deleted this ticket (prevents double-logging).
   closingWorkOrder = true;
   try{
     const closed = await run(sb.rpc("close_work_order", {
-      p_id: wo.id, p_qty: closingQty, p_employees: emps,
+      p_id: wo.id, p_qty: closingQty, p_employees: [],
       p_due_date: dueDate || null, p_close_date: todayIso()
     }));
     closeCloseoutModal();
@@ -2629,7 +2479,6 @@ window.addEventListener("afterprint", function(){
 
 function renderManage(){
   renderManageMaterials();
-  renderManageEmployees();
   renderRecipeMaterialSelect();
   renderRecipeEditor();
 }
@@ -2667,47 +2516,6 @@ async function toggleWorkOrderFlag(encodedName, checked){
   if(data.length === 0){ showToast(`"${name}" was deleted on another device.`); return; }
   storeRows("materials", data);
   showToast(checked ? `"${name}" now requires a Work Order.` : `"${name}" no longer requires a Work Order.`);
-}
-
-function renderManageEmployees(){
-  const wrap = document.getElementById("manage-employees-wrap");
-  const sorted = [...employees].sort();
-  let html = '<table><thead><tr><th>Employee</th><th>Entries</th><th>Actions</th></tr></thead><tbody>';
-  sorted.forEach(emp=>{
-    const count = entries.filter(e=>e.employees.includes(emp)).length;
-    const others = sorted.filter(o=>o!==emp);
-    const options = others.map(o=>`<option value="${escapeHtml(o)}">${escapeHtml(o)}</option>`).join("");
-    html += `<tr>
-      <td>${escapeHtml(emp)}</td>
-      <td>${count}</td>
-      <td>
-        <div class="row-actions">
-          <select id="merge-target-${attrSafe(emp)}" style="width:auto; min-width:110px;">${options}</select>
-          <button class="btn ghost small" onclick="mergeEmployee('${attrSafe(emp)}')" title="Combine this employee's entries into the selected one">Merge Into</button>
-          <button class="btn danger small" onclick="deleteEmployee('${attrSafe(emp)}')">Delete</button>
-        </div>
-      </td>
-    </tr>`;
-  });
-  html += '</tbody></table>';
-  wrap.innerHTML = html;
-}
-
-async function mergeEmployee(encodedName){
-  const source = decodeURIComponent(encodedName);
-  const select = document.getElementById(`merge-target-${encodedName}`);
-  if(!select || !select.value){ showToast("No other employee to merge into."); return; }
-  const target = select.value;
-  if(target === source) return;
-
-  const affected = entries.filter(e=>e.employees.includes(source)).length;
-  if(!confirm(`Merge "${source}" into "${target}"? This will update ${affected} logged entr${affected===1?'y':'ies'} and remove "${source}" from the employee list. This cannot be undone.`)) return;
-
-  // Done in the database in one step (see merge_employee in supabase/schema.sql).
-  const changed = await run(sb.rpc("merge_employee", { p_source: source, p_target: target }));
-  if(changed === null) return;
-  await loadTables(["entries", "employees"]).catch(showConnectionError);
-  showToast(`Merged "${source}" into "${target}" (${changed} entr${changed===1?'y':'ies'} updated).`);
 }
 
 /* ===================== WORK ORDER RECIPES (Manage tab) ===================== */
@@ -2832,42 +2640,14 @@ async function deleteMaterial(encodedName){
 }
 
 
-
-
-async function addEmployee(){
-  const input = document.getElementById("m-new-employee");
-  const name = input.value.trim().toUpperCase();
-  if(!name){ showToast("Enter an employee name."); return; }
-  if(employees.some(e=>e.toUpperCase() === name)){ showToast("That employee already exists."); return; }
-  const data = await run(sb.from("employees").insert({ name }).select(), { duplicate: "That employee already exists." });
-  if(!data) return;
-  storeRows("employees", data);
-  input.value = "";
-  showToast("Employee added.");
-}
-
-async function deleteEmployee(encodedName){
-  const name = decodeURIComponent(encodedName);
-  if(!confirm(`Remove "${name}" from the employee list? Past entries keep this name.`)) return;
-  if(await run(sb.from("employees").delete().eq("name", name))){
-    dropRow("employees", name);
-    showToast("Employee removed.");
-  }
-}
-
 // Rebuilds the Entry form's dropdowns after the lists change (possibly on another device),
 // keeping whatever the person had already picked.
 function refreshFormOptions(){
-  const ids = ["f-emp1", "f-emp2", "f-material"];
-  const prev = ids.map(id=>document.getElementById(id).value);
-  populateSelect(document.getElementById("f-emp1"), employees, false);
-  populateSelect(document.getElementById("f-emp2"), employees, true, "— None —");
-  buildMaterialSelectOptions(document.getElementById("f-material"));
-  ids.forEach((id, i)=>{
-    const el = document.getElementById(id);
-    if([...el.options].some(o=>o.value === prev[i])) el.value = prev[i];
-  });
-  if(document.getElementById("f-material").value !== prev[2]) onMaterialChange();
+  const el = document.getElementById("f-material");
+  const prev = el.value;
+  buildMaterialSelectOptions(el);
+  if([...el.options].some(o=>o.value === prev)) el.value = prev;
+  if(el.value !== prev) onMaterialChange();
 }
 
 /* ===================== TOAST ===================== */

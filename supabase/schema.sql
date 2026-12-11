@@ -24,17 +24,19 @@ create table public.materials (
   sort_order          integer not null default 0
 );
 
+-- No longer used by the app (December 2026, see remove-employees.sql). Kept so past names aren't lost.
 create table public.employees (
   name       text primary key,
   created_at timestamptz not null default now()
 );
 
--- One row per production entry. employees/material/description are stored as text (not foreign
--- keys) on purpose: past entries keep their names when an employee or material is removed.
+-- One row per production entry. material/description are stored as text (not foreign keys) on
+-- purpose: past entries keep their names when a material is removed. employees is no longer filled
+-- in by the app (new entries get '{}'); older entries keep the names they were logged with.
 create table public.entries (
   id          text primary key default gen_random_uuid()::text,
   date        date,  -- null only for old imported rows whose date couldn't be read
-  employees   text[] not null check (cardinality(employees) >= 1),
+  employees   text[] not null default '{}',
   material    text not null,
   description text not null default '',
   qty         integer not null check (qty > 0),

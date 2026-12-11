@@ -22,30 +22,31 @@ const preload={ descriptions:[{name:'FOR FENCES AND GATE',sort_order:1},{name:'C
   const R={}; const ev=(f,a)=>p.evaluate(f,a); const wait=()=>p.waitForTimeout(80);
   R.loadedAllPages = await ev(()=>entries.length===2501);
   R.heldEventKept = await ev(()=>entries.some(e=>e.description==='during load'));
-  R.employeesSorted = await ev(()=>employees.join());
+  R.noEmployeeUi = await ev(()=>!document.getElementById('f-emp1') && !document.getElementById('co-emp1') && !document.getElementById('d-employee') && !document.getElementById('manage-employees-wrap') && !document.getElementById('chart-employee') && typeof employees==='undefined');
   R.woMaterialHiddenFromEntry = await ev(()=>![...document.querySelectorAll('#f-material option')].some(o=>o.value==='GATE SKID'));
 
   // add entry: the form lives in a pop-up opened from the page header
   R.entryModalHidden = await ev(()=>!document.getElementById('entry-modal').classList.contains('show'));
   await p.click('#page-actions >> text=Log production');
   R.entryModalOpens = await ev(()=>document.getElementById('entry-modal').classList.contains('show'));
-  await p.selectOption('#f-material',"4' NEW"); await p.selectOption('#f-emp1','PABLO'); await p.fill('#f-date','2026-12-09'); await p.fill('#f-qty','7');
+  await p.selectOption('#f-material',"4' NEW"); await p.fill('#f-date','2026-12-09'); await p.fill('#f-qty','7');
   await p.click('#entry-submit-btn'); await wait();
   R.entryModalClosedAfterAdd = await ev(()=>!document.getElementById('entry-modal').classList.contains('show'));
-  R.added = await ev(()=>__db.entries.some(e=>e.qty===7 && e.employees[0]==='PABLO' && e.description==='FOR FENCES AND GATE'));
-  R.recentTopIsNew = await ev(()=>document.querySelector('#recent-entries-wrap tbody tr td:nth-child(5)').textContent.trim());
+  R.added = await ev(()=>__db.entries.some(e=>e.qty===7 && Array.isArray(e.employees) && e.employees.length===0 && e.description==='FOR FENCES AND GATE'));
+  R.recentTopIsNew = await ev(()=>document.querySelector('#recent-entries-wrap tbody tr td:nth-child(4)').textContent.trim());
+  R.recentNoEmployeeColumn = await ev(()=>!document.getElementById('recent-entries-wrap').textContent.includes('PABLO'));
   R.toastAdd = await p.textContent('#toast');
 
   // remote device adds an entry -> appears live
   await ev(()=>__remote.insert('entries',[{date:'2026-12-09',employees:['JUAN'],material:'MISC',description:'remote',qty:3}])); await wait();
   R.liveInsert = await ev(()=>entries.some(e=>e.description==='remote'));
 
-  // remote adds employee while I've picked selections -> my form keeps them
+  // remote adds a material while I've picked selections -> my form keeps them
   await ev(()=>openEntryModal());
-  await p.selectOption('#f-material',"4' NEW"); await p.selectOption('#f-emp1','JUAN'); await p.fill('#f-qty','5');
-  await ev(()=>__remote.insert('employees',[{name:'AARON'}])); await wait();
-  R.formKept = await ev(()=>[document.getElementById('f-material').value, document.getElementById('f-emp1').value, document.getElementById('f-qty').value].join('|'));
-  R.newEmpInDropdown = await ev(()=>[...document.querySelectorAll('#f-emp1 option')].some(o=>o.value==='AARON'));
+  await p.selectOption('#f-material',"4' NEW"); await p.fill('#f-qty','5');
+  await ev(()=>__remote.insert('materials',[{name:'ZZ NEW',description:'CRATING',requires_work_order:false,sort_order:9}])); await wait();
+  R.formKept = await ev(()=>[document.getElementById('f-material').value, document.getElementById('f-qty').value].join('|'));
+  R.newMatInDropdown = await ev(()=>[...document.querySelectorAll('#f-material option')].some(o=>o.value==='ZZ NEW'));
 
   // failed save keeps input
   await ev(()=>{ window.__failNext=1; }); await p.click('#entry-submit-btn'); await wait();
@@ -60,6 +61,8 @@ const preload={ descriptions:[{name:'FOR FENCES AND GATE',sort_order:1},{name:'C
   R.editOpensModal = await ev(()=>document.getElementById('entry-modal').classList.contains('show') && document.getElementById('entry-modal-title').textContent==='Edit entry' && document.getElementById('entry-submit-btn').textContent==='Save changes');
   await p.fill('#f-qty','8'); await p.click('#entry-submit-btn'); await wait();
   R.edited = await ev(id=>__db.entries.find(e=>e.id===id).qty===8 && entries.find(e=>e.id===id).qty===8, myId);
+  await ev(()=>editEntry('e00002')); await p.fill('#f-qty','6'); await p.click('#entry-submit-btn'); await wait();
+  R.editKeepsOldNames = await ev(()=>{ const e=__db.entries.find(x=>x.id==='e00002'); return e.qty===6 && e.employees.join()==='JOSE'; });
   await ev(id=>editEntry(id), 'e00001'); await ev(()=>__remote.delete('entries','id','e00001')); await wait();
   await p.fill('#f-qty','9'); await p.click('#entry-submit-btn'); await wait();
   R.editDeletedMsg = await p.textContent('#toast');
@@ -75,9 +78,9 @@ const preload={ descriptions:[{name:'FOR FENCES AND GATE',sort_order:1},{name:'C
   R.woCreated = await ev(()=>__db.work_orders.map(w=>w.ticket_no+':'+w.components[0].qtyActual).join());
   R.woToast = await p.textContent('#toast');
   const woId = await ev(()=>__db.work_orders[0].id);
-  await ev(id=>closeWorkOrder(id), woId); await p.selectOption('#co-emp1','JOSE'); await p.fill('#co-qty','9');
+  await ev(id=>closeWorkOrder(id), woId); await p.fill('#co-qty','9');
   await ev(()=>confirmCloseWorkOrder()); await wait();
-  R.woClosed = await ev(()=>{ const w=__db.work_orders[0]; const e=__db.entries.find(x=>x.id===w.closed_entry_id); return w.status==='closed' && e && e.qty===9 && entries.some(x=>x.id===e.id) && e.description==='CRATING'; });
+  R.woClosed = await ev(()=>{ const w=__db.work_orders[0]; const e=__db.entries.find(x=>x.id===w.closed_entry_id); return w.status==='closed' && e && e.qty===9 && entries.some(x=>x.id===e.id) && e.description==='CRATING' && e.employees.length===0; });
   R.closedListed = await ev(()=>document.getElementById('wo-closed-wrap').textContent.includes('000042'));
   // second ticket closed elsewhere first
   await p.selectOption('#wo-item-code','GATE SKID'); await p.fill('#wo-qty','3'); await ev(()=>createWorkOrder()); await wait();
@@ -87,15 +90,8 @@ const preload={ descriptions:[{name:'FOR FENCES AND GATE',sort_order:1},{name:'C
   R.dupCloseRefused = (await ev(()=>__db.entries.length))===nBefore; R.dupToast = await p.textContent('#toast');
   R.modalClosed = await ev(()=>!document.getElementById('closeout-modal').classList.contains('show'));
 
-  // manage: employees, merge, materials, recipes
+  // manage: materials, recipes
   await ev(()=>switchTab('manage'));
-  await p.fill('#m-new-employee','jose'); await ev(()=>addEmployee()); await wait(); R.dupEmp = await p.textContent('#toast');
-  await p.fill('#m-new-employee','zed'); await ev(()=>addEmployee()); await wait(); R.empAdded = await ev(()=>employees.includes('ZED') && __db.employees.some(e=>e.name==='ZED'));
-  await ev(()=>deleteEmployee('ZED')); await wait(); R.empDeleted = await ev(()=>!employees.includes('ZED') && !__db.employees.some(e=>e.name==='ZED'));
-  const juanCount = await ev(()=>entries.filter(e=>e.employees.includes('JUAN')).length);
-  await ev(()=>{ document.getElementById('merge-target-JUAN').value='JOSEPH'; return mergeEmployee('JUAN'); }); await wait();
-  R.merge = await ev(n=>!entries.some(e=>e.employees.includes('JUAN')) && !employees.includes('JUAN') && entries.filter(e=>e.employees.includes('JOSEPH')).length>=n, juanCount);
-  R.mergeToast = await p.textContent('#toast');
   await p.fill('#m-new-material','pallet x'); await p.fill('#m-new-material-desc','new cat'); await ev(()=>addMaterial()); await wait();
   R.matAdded = await ev(()=>materials.some(m=>m.name==='PALLET X' && m.description==='NEW CAT') && descriptions.includes('NEW CAT') && [...document.querySelectorAll('#f-material optgroup')].some(g=>g.label==='NEW CAT'));
   await ev(()=>toggleWorkOrderFlag(encodeURIComponent('PALLET X'), true)); await wait();
@@ -109,14 +105,16 @@ const preload={ descriptions:[{name:'FOR FENCES AND GATE',sort_order:1},{name:'C
   R.matDeleteCascade = await ev(()=>!recipes['GATE SKID'] && !materials.some(m=>m.name==='GATE SKID'));
 
   // CSV import
-  await ev(()=>switchTab('entry'));
-  await p.setInputFiles('#csv-file',{name:'x.csv',mimeType:'text/csv',buffer:Buffer.from('EMPLOYEES,DESCRIPTION,Date,MATERIAL,QTY\nJOSE,CRATING,"Dec 1, 2026",4\' NEW,5\nPABLO,,2026-12-02,unknown thing,2\nbad,,,,\n')});
+  await p.setInputFiles('#csv-file',{name:'x.csv',mimeType:'text/csv',buffer:Buffer.from('EMPLOYEES,DESCRIPTION,Date,MATERIAL,QTY\nJOSE,CRATING,"Dec 1, 2026",4\' NEW,5\n,,2026-12-02,unknown thing,2\nbad,,,,\n')});
   await p.waitForTimeout(300);
   R.csv = await p.textContent('#import-summary');
-  R.csvSaved = await ev(()=>__db.entries.filter(e=>e.qty===5&&e.date==='2026-12-01').length + __db.entries.filter(e=>e.material==='MISC'&&e.qty===2&&e.date==='2026-12-02').length);
+  R.csvSaved = await ev(()=>__db.entries.filter(e=>e.qty===5&&e.date==='2026-12-01'&&e.employees.length===0).length + __db.entries.filter(e=>e.material==='MISC'&&e.qty===2&&e.date==='2026-12-02').length);
+  await p.setInputFiles('#csv-file',{name:'y.csv',mimeType:'text/csv',buffer:Buffer.from('Date,QTY,MATERIAL\n2026-12-03,11,4\' NEW\n')});
+  await p.waitForTimeout(300);
+  R.csvNoEmployeeColumn = await ev(()=>__db.entries.some(e=>e.qty===11&&e.date==='2026-12-03'&&e.material==="4' NEW"));
 
   // dashboard
   await ev(()=>switchTab('dashboard')); await wait();
-  R.dash = await ev(()=>getFilteredEntries().length===entries.length && document.getElementById('totals-employee').textContent.length>0);
+  R.dash = await ev(()=>getFilteredEntries().length===entries.length && document.getElementById('totals-material').textContent.length>0 && document.getElementById('summary-cards').textContent.includes('Materials made'));
   R.signIns = await ev(()=>window.__signIns);
   R.errors=errs; console.log(JSON.stringify(R,null,1)); await b.close(); })();

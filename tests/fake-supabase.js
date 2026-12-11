@@ -15,7 +15,7 @@
   const err = (code,message)=>({data:null,error:{code,message}});
   function defaults(t, r){
     r = cp(r);
-    if(t==='entries'){ r.id = r.id || ('uuid-'+(++uuid)); r.created_at = r.created_at || new Date(Date.now()+uuid).toISOString(); r.description = r.description ?? ''; }
+    if(t==='entries'){ r.id = r.id || ('uuid-'+(++uuid)); r.created_at = r.created_at || new Date(Date.now()+uuid).toISOString(); r.description = r.description ?? ''; r.employees = r.employees ?? []; }
     if(t==='work_orders'){ r.id = r.id || ('uuid-'+(++uuid)); if(!r.ticket_no) r.ticket_no = String(++seq).padStart(6,'0');
       r.status = r.status || 'open'; r.employees = r.employees || []; r.components = r.components || []; r.due_date = r.due_date ?? null; r.close_date = r.close_date ?? null; r.closed_entry_id = r.closed_entry_id ?? null; r.description = r.description ?? ''; }
     if(t==='recipe_components'){ r.id = ++rcSeq; }

@@ -22,7 +22,7 @@ const preload={ descriptions:[{name:'MISC',sort_order:1}], employees:[{name:'JOS
   R.wrongRefused = (await visible(p,'#lock-screen')) && (await p.textContent('#lock-error'))==='Incorrect passcode.' && await visible(p,'#lock-error');
   await p.fill('#lock-passcode','Crating2026'); await p.keyboard.press('Enter');
   await p.waitForSelector('#app-shell',{state:'visible',timeout:5000});
-  R.rightOpens = !(await visible(p,'#lock-screen')) && await p.evaluate(()=>employees.join()==='JOSE');
+  R.rightOpens = !(await visible(p,'#lock-screen')) && await p.evaluate(()=>descriptions.join()==='MISC');
   // 2. Reload: stays signed in, no passcode needed
   await p.reload(); await p.waitForSelector('#app-shell',{state:'visible',timeout:5000});
   R.rememberedAfterReload = !(await visible(p,'#lock-screen'));
