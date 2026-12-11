@@ -11,10 +11,12 @@
 ------------------------------------------------------------------------------------------------
 
 -- Material categories ("CRATING", "4' SKIDS", "MISC", ...). sort_order keeps the order they're
--- shown in on the Entry form.
+-- shown in on the Entry form. kind says whether its materials are cut material or skids: the app
+-- counts the two separately (see material-kinds.sql).
 create table public.descriptions (
   name       text primary key,
-  sort_order integer not null default 0
+  sort_order integer not null default 0,
+  kind       text not null default 'cut' check (kind in ('cut', 'skid'))
 );
 
 create table public.materials (

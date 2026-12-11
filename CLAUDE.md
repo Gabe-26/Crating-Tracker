@@ -26,6 +26,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
   - Firestore rules are set to `allow write: if false;` so a stale old tab can't save there.
   - A design check flagged one low-contrast text style in the old CSS. The December 2026 redesign replaced that stylesheet; it hasn't been re-checked.
   - Saving needs a connection. Offline entries aren't queued; they show an error.
+  - `supabase/material-kinds.sql` (adds `descriptions.kind`) must be run in the SQL Editor before the cut-material/skids version goes live. Until it is, the app treats everything as cut material and changing a type on the Manage tab fails.
   - `supabase/remove-employees.sql` has been run (December 2026), so entries no longer need an employee. A database rebuilt from an older `schema.sql` would need it again.
 
 ## Tests
@@ -70,7 +71,8 @@ You can check the SQL itself against a throwaway local Postgres 16 (`/usr/lib/po
 
 ### Data model (shapes in the app)
 - **entry:** `{id, date (YYYY-MM-DD, or "" if unknown), material, description, qty, createdAt}`. Recent Entries sorts by date, then `createdAt`.
-- **material:** `{name, description, requiresWorkOrder}`. A material's `description` is a category from `descriptions`. The Entry form groups materials by it (optgroups) and fills in the description automatically. `MISC` is a special material that allows a free-text description.
+- **material:** `{name, description, requiresWorkOrder}`. A material's `description` is a category from `descriptions`.
+- **Cut material vs skids:** each description has a `kind`, `"cut"` or `"skid"` (global `descriptionKinds`, set on the Manage tab's "Cut material or skids" card). An entry takes the kind of its material's current description, or of its own stored description if the material is gone, and MISC entries follow the MISC description (`entryKindGetter()`). The two are never added together: the Entry page (hero, week strip, Recent Entries; state `entryKind`) and the Dashboard (`getFilteredEntries`, filter options, tiles; state `dashboardKind`) each show one kind, picked with a switch (`kindSwitch()`). The unit word follows the kind ("pieces" / "skids"). The Entry form groups materials by it (optgroups) and fills in the description automatically. `MISC` is a special material that allows a free-text description.
 - Materials flagged `requiresWorkOrder` are **hidden from the Entry form**. They can only be logged by closing out a Work Order.
 - **recipes:** `{ [materialName]: [{id, itemCode, itemDescription, uom, qtyPerUnit}] }`, built from `recipe_components` rows. It's the list of components used to prefill a work order. Deleting a material also deletes its components.
 - **workOrder:** `{id, ticketNo, itemCode, description, qty, workTicketDate, startDate, dueDate, components:[{itemCode,itemDescription,uom,qtyActual}], status: "open"|"closed", createdAt, closeDate, closedEntryId}`. The produced quantity and due date are collected at **close-out** (in the modal), not at creation.

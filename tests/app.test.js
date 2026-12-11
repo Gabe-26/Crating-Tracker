@@ -116,5 +116,23 @@ const preload={ descriptions:[{name:'FOR FENCES AND GATE',sort_order:1},{name:'C
   // dashboard
   await ev(()=>switchTab('dashboard')); await wait();
   R.dash = await ev(()=>getFilteredEntries().length===entries.length && document.getElementById('totals-material').textContent.length>0 && document.getElementById('summary-cards').textContent.includes('Materials made'));
+  // cut material vs skids: CRATING becomes skids on the Manage tab
+  await ev(()=>switchTab('manage'));
+  R.kindsListed = await ev(()=>document.getElementById('manage-kinds-wrap').querySelectorAll('select.kind-select').length===descriptions.length);
+  await ev(()=>setDescriptionKind(encodeURIComponent('CRATING'),'skid')); await wait();
+  R.kindSaved = await ev(()=>__db.descriptions.find(d=>d.name==='CRATING').kind==='skid' && descriptionKinds['CRATING']==='skid');
+  await ev(()=>switchTab('entry'));
+  R.recentCutOnly = await ev(()=>{ const t=document.getElementById('recent-entries-wrap').textContent; return !t.includes('CRATING') && t.includes("4' NEW"); });
+  await p.click('#recent-kind-switch >> text=Skids'); await wait();
+  R.recentSkidsOnly = await ev(()=>{ const t=document.getElementById('recent-entries-wrap').textContent; return t.includes('GATE SKID') && !t.includes("4' NEW") && document.getElementById('hero').textContent.includes('skid'); });
+  await ev(()=>setEntryKind('cut'));
+  await ev(()=>switchTab('dashboard')); await wait();
+  R.dashCutExcludesSkids = await ev(()=>getFilteredEntries().every(e=>e.description!=='CRATING') && getFilteredEntries().length>0);
+  await p.click('#page-actions >> text=Skids'); await wait();
+  R.dashSkids = await ev(()=>{ const f=getFilteredEntries(); return f.length>0 && f.every(e=>e.description==='CRATING') && [...document.querySelectorAll('#d-description option')].map(o=>o.value).join()===',CRATING' && document.getElementById('summary-cards').textContent.includes('Total skids'); });
+  // another device switches a description back -> this one follows live
+  await ev(()=>__remote.update('descriptions','name','CRATING',{kind:'cut'})); await wait();
+  R.kindLiveUpdate = await ev(()=>descriptionKinds['CRATING']==='cut' && getFilteredEntries().length===0);
+  await ev(()=>setDashboardKind('cut'));
   R.signIns = await ev(()=>window.__signIns);
   R.errors=errs; console.log(JSON.stringify(R,null,1)); await b.close(); })();

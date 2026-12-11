@@ -21,7 +21,7 @@
     if(t==='recipe_components'){ r.id = ++rcSeq; }
     if(t==='employees'){ r.created_at = new Date().toISOString(); }
     if(t==='materials'){ r.requires_work_order = !!r.requires_work_order; r.sort_order = r.sort_order||0; }
-    if(t==='descriptions'){ r.sort_order = r.sort_order||0; }
+    if(t==='descriptions'){ r.sort_order = r.sort_order||0; r.kind = r.kind || 'cut'; }
     return r;
   }
   function fk(t, r){

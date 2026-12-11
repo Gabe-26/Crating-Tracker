@@ -336,6 +336,23 @@
   .chart-wrap.tall{ height:290px; }
   .filter-row{ display:grid; grid-template-columns: repeat(auto-fit, minmax(min(150px, 100%),1fr)); gap:12px; }
 
+  /* ---------- Cut material / Skids switch ---------- */
+  .seg{ display:inline-flex; gap:2px; padding:3px; border-radius:999px; background: var(--pill-bg); border:1px solid var(--glass-edge); }
+  .seg-btn{
+    background:transparent; border:0; color: var(--ink-soft); cursor:pointer;
+    padding:7px 14px; border-radius:999px; font: 600 0.82rem/1.1 var(--font); white-space:nowrap;
+    transition: background .15s ease, color .15s ease;
+  }
+  .seg-btn:hover{ color: var(--ink); }
+  .seg-btn[aria-pressed="true"]{ background: var(--glass-strong); color: var(--ink); box-shadow: 0 2px 8px -3px rgba(20,60,40,0.35); }
+  .seg-btn:focus-visible{ outline: 3px solid rgba(255,255,255,0.9); outline-offset:1px; box-shadow: 0 0 0 5px var(--coral); }
+  .hero .seg{ background: rgba(255,255,255,0.14); border-color: rgba(255,255,255,0.3); }
+  .hero .seg-btn{ color: rgba(255,255,255,0.85); }
+  .hero .seg-btn:hover{ color:#fff; }
+  .hero .seg-btn[aria-pressed="true"]{ background:#fff; color:#17271f; }
+  .hero-top{ display:flex; flex-direction:column; align-items:flex-start; gap:12px; }
+  .kind-select{ width:auto; min-width:150px; }
+
   /* ---------- Entry hero: today on the floor ---------- */
   .hero-row{ display:grid; grid-template-columns: minmax(0,1.75fr) minmax(250px,1fr); gap:18px; margin-bottom:18px; }
   .hero{
@@ -640,7 +657,10 @@
     </div>
 
     <div class="card">
-      <h2>Recent Entries</h2>
+      <div class="card-head">
+        <h2>Recent Entries</h2>
+        <div id="recent-kind-switch" class="no-print"></div>
+      </div>
       <div id="recent-entries-wrap" class="table-scroll"></div>
     </div>
 
@@ -762,6 +782,12 @@
         <button class="btn primary small" onclick="addMaterial()">Add Material</button>
       </div>
       <p class="muted">Type a new description or reuse an existing one — start typing to see suggestions.</p>
+    </div>
+
+    <div class="card">
+      <h2>Cut material or skids</h2>
+      <p class="muted">Each description is either cut material or skids. The Entry page and the Dashboard count the two separately, so pieces of cut material and skids are never added together. Every material under a description follows its type.</p>
+      <div id="manage-kinds-wrap" class="table-scroll"></div>
     </div>
 
     <div class="card">
@@ -888,6 +914,7 @@ const DESCRIPTION_ALIASES = {
 let entries = [];
 let materials = [];      // [{name, description, requiresWorkOrder}]
 let descriptions = [];   // [string]
+let descriptionKinds = {};  // { [description]: "cut" | "skid" } (see the descriptions table's kind column)
 let recipes = {};        // { [materialName]: [{itemCode, itemDescription, uom, qtyPerUnit}] }
 let workOrders = [];     // [{id, ticketNo, itemCode, description, qty, workTicketDate, startDate, dueDate, components, status, createdAt, closeDate, closedEntryId}]
 let editingId = null;
@@ -979,8 +1006,16 @@ function renderCatalogViews(){
 const TABLES = {
   descriptions: {
     pk: "name",
-    rebuild(rows){ descriptions = rows.sort(bySortOrder).map(r=>r.name); },
-    render: renderCatalogViews
+    rebuild(rows){
+      descriptions = rows.sort(bySortOrder).map(r=>r.name);
+      descriptionKinds = {};
+      rows.forEach(r=>{ descriptionKinds[r.name] = r.kind === "skid" ? "skid" : "cut"; });
+    },
+    render(){
+      renderCatalogViews();
+      if(isPanelActive("dashboard")) refreshDashboardFilterOptions();
+      renderEntriesViews();
+    }
   },
   materials: {
     pk: "name",
@@ -1285,6 +1320,51 @@ function todayIso(){
   return new Date(d - tz).toISOString().slice(0,10);
 }
 
+/* ===================== CUT MATERIAL vs SKIDS ===================== */
+
+// Every description (category) is either cut material or skids, and an entry takes the type of
+// its material's description (MISC entries follow the MISC description). Counts of the two are
+// never added together: the Entry page and the Dashboard each show one type at a time.
+const KINDS = {
+  cut:  { label: "Cut material", unit: "pieces", unitOne: "piece" },
+  skid: { label: "Skids",        unit: "skids",  unitOne: "skid" }
+};
+let entryKind = "cut";       // Entry page: hero, week strip and Recent Entries
+let dashboardKind = "cut";   // Dashboard: everything below the filters
+
+// Returns entry -> "cut" | "skid", using the current material and description lists.
+function entryKindGetter(){
+  const categoryOf = {};
+  materials.forEach(m=>{ categoryOf[m.name] = m.description; });
+  return e=>{
+    const cat = e.material === MISC ? MISC : (categoryOf[e.material] || e.description);
+    return descriptionKinds[cat] === "skid" ? "skid" : "cut";
+  };
+}
+
+function descriptionsOfKind(kind){
+  return descriptions.filter(d=>(descriptionKinds[d] || "cut") === kind);
+}
+
+function kindSwitch(current, handler){
+  return `<div class="seg" role="group" aria-label="Show cut material or skids">${
+    Object.keys(KINDS).map(k=>`<button type="button" class="seg-btn" aria-pressed="${k===current}" onclick="${handler}('${k}')">${KINDS[k].label}</button>`).join("")
+  }</div>`;
+}
+
+function setEntryKind(kind){
+  entryKind = kind;
+  renderHero();
+  renderRecentEntries();
+}
+
+function setDashboardKind(kind){
+  dashboardKind = kind;
+  renderPageHead();
+  refreshDashboardFilterOptions();
+  renderDashboard();
+}
+
 /* ===================== PAGE HEADER & TODAY HERO ===================== */
 
 const PAGE_HEADS = {
@@ -1316,7 +1396,7 @@ function renderPageHead(){
   }else{
     titleEl.textContent = PAGE_HEADS[name].title;
     subEl.textContent = PAGE_HEADS[name].sub;
-    actionsEl.innerHTML = "";
+    actionsEl.innerHTML = name === "dashboard" ? kindSwitch(dashboardKind, "setDashboardKind") : "";
   }
 }
 
@@ -1363,14 +1443,17 @@ function renderHero(){
   if(isPanelActive("entry")) renderPageHead();
 
   const today = todayIso();
-  const todays = entries.filter(e=>e.date === today);
+  const kindOf = entryKindGetter();
+  const kindEntries = entries.filter(e=>kindOf(e) === entryKind);
+  const { unit, unitOne } = KINDS[entryKind];
+  const todays = kindEntries.filter(e=>e.date === today);
   const piecesToday = todays.reduce((s,e)=>s+e.qty, 0);
   const todayByMat = {};
   todays.forEach(e=>{ const k = materialLabel(e); todayByMat[k] = (todayByMat[k]||0) + e.qty; });
   const topToday = Object.entries(todayByMat).sort((a,b)=>b[1]-a[1])[0];
 
   const byDay = {};
-  entries.forEach(e=>{ if(e.date) byDay[e.date] = (byDay[e.date]||0) + e.qty; });
+  kindEntries.forEach(e=>{ if(e.date) byDay[e.date] = (byDay[e.date]||0) + e.qty; });
   const pastDays = Object.keys(byDay).filter(d=>d < today).sort().slice(-30);
   const avg = pastDays.length ? pastDays.reduce((s,d)=>s+byDay[d],0) / pastDays.length : 0;
   const pct = avg ? Math.round(piecesToday / avg * 100) : null;
@@ -1378,19 +1461,20 @@ function renderHero(){
   const openOrders = workOrders.filter(w=>w.status==="open").sort((a,b)=>a.ticketNo.localeCompare(b.ticketNo));
 
   let headline, line;
+  const n = v=>`${v.toLocaleString()} ${v===1 ? unitOne : unit}`;
   if(!piecesToday){
-    headline = "Nothing logged yet today";
-    line = avg ? `An average production day is about ${avgText} pieces. Log work as it comes off the line.`
+    headline = `No ${unit} logged yet today`;
+    line = avg ? `An average production day is about ${n(Math.round(avg))}. Log work as it comes off the line.`
                : "Log work as it comes off the line.";
   }else if(pct === null){
-    headline = `${piecesToday.toLocaleString()} pieces logged today`;
+    headline = `${n(piecesToday)} logged today`;
     line = "Once there's a few days of history, this compares today with an average day.";
   }else if(pct >= 100){
     headline = "The shop is ahead of an average day";
-    line = `${piecesToday.toLocaleString()} pieces so far, against about ${avgText} on an average day over the last ${pastDays.length} production days.`;
+    line = `${n(piecesToday)} so far, against about ${avgText} on an average day over the last ${pastDays.length} production days.`;
   }else{
-    headline = `${piecesToday.toLocaleString()} pieces logged so far today`;
-    line = `An average production day is about ${avgText} pieces, based on the last ${pastDays.length} production days.`;
+    headline = `${n(piecesToday)} logged so far today`;
+    line = `An average production day is about ${n(Math.round(avg))}, based on the last ${pastDays.length} production days.`;
   }
 
   const chip = topToday
@@ -1399,15 +1483,18 @@ function renderHero(){
 
   const ringValue = pct === null ? (piecesToday ? 1 : 0) : Math.min(pct, 100) / 100;
   const centerBig = pct === null ? piecesToday.toLocaleString() : `${pct}%`;
-  const centerSmall = pct === null ? "pieces today" : "of an average day";
+  const centerSmall = pct === null ? `${unit} today` : "of an average day";
 
   hero.innerHTML = `
     <div>
-      <span class="hero-chip"><span class="live-dot"></span>${chip}</span>
+      <div class="hero-top">
+        ${kindSwitch(entryKind, "setEntryKind")}
+        <span class="hero-chip"><span class="live-dot"></span>${chip}</span>
+      </div>
       <h2>${headline}</h2>
       <p>${line}</p>
       <div class="hero-stats">
-        <div><b>${piecesToday.toLocaleString()}</b><span>pieces today</span></div>
+        <div><b>${piecesToday.toLocaleString()}</b><span>${unit} today</span></div>
         <div><b>${todays.length}</b><span>entr${todays.length===1?"y":"ies"} today</span></div>
         <div><b>${openOrders.length}</b><span>open work order${openOrders.length===1?"":"s"}</span></div>
       </div>
@@ -1438,7 +1525,7 @@ function renderHero(){
     const iso = localIso(d);
     const qty = byDay[iso] || 0;
     const label = d.toLocaleDateString("en-US", { weekday:"narrow" });
-    const title = `${d.toLocaleDateString("en-US", { weekday:"long" })}: ${qty ? qty.toLocaleString() + " pieces" : "nothing logged"}`;
+    const title = `${d.toLocaleDateString("en-US", { weekday:"long" })}: ${qty ? n(qty) : "nothing logged"}`;
     strip += `<div class="week-day${iso===today?" today":""}${qty?" has":""}" title="${title}">${label}<b>${d.getDate()}</b><i></i></div>`;
   }
 
@@ -1575,11 +1662,14 @@ async function deleteEntry(id){
 
 function renderRecentEntries(){
   const wrap = document.getElementById("recent-entries-wrap");
-  const sorted = [...entries].sort((a,b)=> (b.date + (b.createdAt || "")).localeCompare(a.date + (a.createdAt || "")));
+  document.getElementById("recent-kind-switch").innerHTML = kindSwitch(entryKind, "setEntryKind");
+  const kindOf = entryKindGetter();
+  const ofKind = entries.filter(e=>kindOf(e) === entryKind);
+  const sorted = [...ofKind].sort((a,b)=> (b.date + (b.createdAt || "")).localeCompare(a.date + (a.createdAt || "")));
   const recent = sorted.slice(0, 25);
 
   if(recent.length === 0){
-    wrap.innerHTML = '<div class="empty-state">No entries logged yet. Add your first entry above.</div>';
+    wrap.innerHTML = `<div class="empty-state">No ${KINDS[entryKind].label.toLowerCase()} entries yet. Use Log production to add one.</div>`;
     return;
   }
 
@@ -1599,8 +1689,8 @@ function renderRecentEntries(){
     </tr>`;
   });
   html += '</tbody></table>';
-  if(entries.length > 25){
-    html += `<div class="import-summary">Showing 25 most recent of ${entries.length} total entries. Use the Dashboard tab to see everything.</div>`;
+  if(ofKind.length > 25){
+    html += `<div class="import-summary">Showing 25 most recent of ${ofKind.length} ${KINDS[entryKind].label.toLowerCase()} entries. Use the Dashboard tab to see everything.</div>`;
   }
   wrap.innerHTML = html;
 }
@@ -2017,12 +2107,22 @@ function buildPeriodSelectOptions(select){
 
 function initDashboardFilters(){
   const descSel = document.getElementById("d-description");
-  populateSelect(descSel, descriptions, true, "All Descriptions");
   descSel.onchange = ()=>{ updateDashboardMaterialOptions(); renderDashboard(); };
-  updateDashboardMaterialOptions();
+  refreshDashboardFilterOptions();
 
   populateSelect(document.getElementById("d-year"), getEntryYears(), true, "All Years");
   buildPeriodSelectOptions(document.getElementById("d-period"));
+}
+
+// The Description and Material filters only offer the type chosen with the switch, keeping a
+// current pick when it's still on the list.
+function refreshDashboardFilterOptions(){
+  const descSel = document.getElementById("d-description");
+  const current = descSel.value;
+  const names = descriptionsOfKind(dashboardKind);
+  populateSelect(descSel, names, true, "All Descriptions");
+  if(names.includes(current)) descSel.value = current;
+  updateDashboardMaterialOptions();
 }
 
 function updateDashboardMaterialOptions(){
@@ -2035,7 +2135,9 @@ function updateDashboardMaterialOptions(){
   }else if(desc === MISC){
     names = [MISC];
   }else{
-    names = [...materials.map(m=>m.name), MISC];
+    const kindDescs = descriptionsOfKind(dashboardKind);
+    names = materials.filter(m=>kindDescs.includes(m.description)).map(m=>m.name);
+    if(kindDescs.includes(MISC) || !descriptions.includes(MISC) && dashboardKind === "cut") names.push(MISC);
   }
   populateSelect(matSel, names, true, "All Materials");
   if(names.includes(current)) matSel.value = current;
@@ -2054,8 +2156,10 @@ function getFilteredEntries(){
   const period = document.getElementById("d-period").value;
   const desc = document.getElementById("d-description").value;
   const mat = document.getElementById("d-material").value;
+  const kindOf = entryKindGetter();
 
   return entries.filter(e=>{
+    if(kindOf(e) !== dashboardKind) return false;
     if(year && (e.date||"").slice(0,4) !== year) return false;
     if(period && parseInt((e.date||"").slice(5,7),10) !== parseInt(period,10)) return false;
     if(desc){
@@ -2130,7 +2234,7 @@ function renderSummaryCards(filtered){
     <div class="summary-card hot">
       <div class="tile-top"><span class="tile-icon">${TILE_ICONS.pieces}</span>${sparkline(recentDays.map(d=>byDay[d].qty))}</div>
       <div class="num">${totalQty.toLocaleString()}</div>
-      <div class="label">Total pieces</div>
+      <div class="label">Total ${KINDS[dashboardKind].unit}</div>
       <div class="hint">${days.length ? `About ${perDay.toLocaleString()} a production day` : "No dated entries"}</div>
     </div>
     <div class="summary-card">
@@ -2143,7 +2247,7 @@ function renderSummaryCards(filtered){
       <div class="tile-top"><span class="tile-icon">${TILE_ICONS.materials}</span>${sparkline(recentDays.map(d=>byDay[d].mats.size))}</div>
       <div class="num">${uniqueMaterials}</div>
       <div class="label">Materials made</div>
-      <div class="hint">${top ? `Most pieces: ${escapeHtml(top[0])}` : "None yet"}</div>
+      <div class="hint">${top ? `Most made: ${escapeHtml(top[0])}` : "None yet"}</div>
     </div>
     <div class="summary-card">
       <div class="tile-top"><span class="tile-icon">${TILE_ICONS.calendar}</span></div>
@@ -2479,6 +2583,7 @@ window.addEventListener("afterprint", function(){
 
 function renderManage(){
   renderManageMaterials();
+  renderManageKinds();
   renderRecipeMaterialSelect();
   renderRecipeEditor();
 }
@@ -2507,6 +2612,37 @@ function renderManageMaterials(){
     opt.value = d;
     datalist.appendChild(opt);
   });
+}
+
+function renderManageKinds(){
+  const wrap = document.getElementById("manage-kinds-wrap");
+  if(descriptions.length === 0){
+    wrap.innerHTML = '<div class="empty-state">No descriptions yet. They\'re created when you add a material.</div>';
+    return;
+  }
+  let html = '<table><thead><tr><th>Description</th><th class="qty-col">Materials</th><th>Type</th></tr></thead><tbody>';
+  descriptions.forEach(d=>{
+    const count = d === MISC ? "—" : materials.filter(m=>m.description === d).length;
+    const kind = descriptionKinds[d] || "cut";
+    html += `<tr>
+      <td><span class="pill">${escapeHtml(d)}</span></td>
+      <td class="qty-col">${count}</td>
+      <td><select class="kind-select" aria-label="Type for ${escapeHtml(d)}" onchange="setDescriptionKind('${attrSafe(d)}', this.value)">
+        ${Object.keys(KINDS).map(k=>`<option value="${k}"${k===kind?" selected":""}>${KINDS[k].label}</option>`).join("")}
+      </select></td>
+    </tr>`;
+  });
+  html += '</tbody></table>';
+  wrap.innerHTML = html;
+}
+
+async function setDescriptionKind(encodedName, kind){
+  const name = decodeURIComponent(encodedName);
+  const data = await run(sb.from("descriptions").update({ kind }).eq("name", name).select());
+  if(!data){ renderManageKinds(); return; }  // put the select back
+  if(data.length === 0){ showToast(`"${name}" was deleted on another device.`); return; }
+  storeRows("descriptions", data);
+  showToast(`"${name}" now counts as ${KINDS[kind].label.toLowerCase()}.`);
 }
 
 async function toggleWorkOrderFlag(encodedName, checked){
