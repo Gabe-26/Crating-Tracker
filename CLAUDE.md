@@ -26,7 +26,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
   - Firestore rules are set to `allow write: if false;` so a stale old tab can't save there.
   - A design check flagged one low-contrast text style in the old CSS. The December 2026 redesign replaced that stylesheet; it hasn't been re-checked.
   - Saving needs a connection. Offline entries aren't queued; they show an error.
-  - `supabase/remove-employees.sql` must be run in the SQL Editor before the no-employees app version goes live; until it is, every new entry and close-out fails (the old schema required an employee).
+  - `supabase/remove-employees.sql` has been run (December 2026), so entries no longer need an employee. A database rebuilt from an older `schema.sql` would need it again.
 
 ## Tests
 
