@@ -26,7 +26,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
   - Firestore rules are set to `allow write: if false;` so a stale old tab can't save there.
   - A design check flagged one low-contrast text style in the old CSS. The December 2026 redesign replaced that stylesheet; it hasn't been re-checked.
   - Saving needs a connection. Offline entries aren't queued; they show an error.
-  - `supabase/material-kinds.sql` (adds `descriptions.kind`) must be run in the SQL Editor before the cut-material/skids version goes live. Until it is, the app treats everything as cut material and changing a type on the Manage tab fails.
+  - `supabase/material-kinds.sql` (adds `descriptions.kind`) has been run (December 2026). Every category started as cut material; the user marks the skid ones on the Manage tab.
   - `supabase/remove-employees.sql` has been run (December 2026), so entries no longer need an employee. A database rebuilt from an older `schema.sql` would need it again.
 
 ## Tests
